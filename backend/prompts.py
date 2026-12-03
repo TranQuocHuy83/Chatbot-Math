@@ -11,6 +11,12 @@ VISUALIZATION_INSTRUCTION = """
    "segments":[{"from":"A","to":"B"}],
    "vectors":[{"name":"u","from":[0,0],"to":[2,1]}]}
   Các trường `points`, `segments`, `vectors` có thể để mảng rỗng nếu không cần.
+- Hình không gian 3D dùng dạng:
+  {"type":"geometry3d","shape":"cube","title":"Hình lập phương"}
+  `shape` bắt buộc và chỉ nhận: cube, cuboid, box, pyramid, prism, cone, cylinder, sphere.
+  Có thể bổ sung `width`, `height`, `depth` hoặc `radius` bằng số dương khi kích thước phù hợp.
+  Dùng 3D cho hình chóp, lăng trụ, hình hộp, hộp chữ nhật, hình lập phương, hình nón,
+  hình trụ và hình cầu. Mặc định dùng kích thước hợp lý nếu người dùng không nêu kích thước.
 - Với tổng/hiệu hai vectơ, thêm `"operation":"sum"` hoặc `"operation":"difference"`;
   hai vectơ trong mảng `vectors` được dùng theo thứ tự và kết quả được vẽ từ gốc tọa độ.
 - Dùng tọa độ và biểu thức số hữu hạn, đơn giản; không đưa HTML, JavaScript hay nội dung ngoài schema vào JSON.

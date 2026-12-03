@@ -7,8 +7,14 @@ const FunctionPlotVisualization = lazy(
 const GeometryVisualizationBoard = lazy(
   () => import('./GeometryVisualizationBoard'),
 )
+const Geometry3DVisualization = lazy(
+  () => import('./Geometry3DVisualization'),
+)
 
 function InteractiveVisualization({ spec }: { spec: VisualizationSpec }) {
+  if (spec.type === 'geometry3d') {
+    return <Geometry3DVisualization spec={spec} />
+  }
   return spec.type === 'plot' ? (
     <FunctionPlotVisualization spec={spec} />
   ) : (

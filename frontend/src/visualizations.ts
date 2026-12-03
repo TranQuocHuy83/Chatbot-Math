@@ -13,7 +13,28 @@ export type GeometryVisualization = {
   operation?: 'sum' | 'difference'
 }
 
-export type VisualizationSpec = PlotVisualization | GeometryVisualization
+export type Geometry3DVisualization = {
+  type: 'geometry3d'
+  shape:
+    | 'cube'
+    | 'cuboid'
+    | 'box'
+    | 'pyramid'
+    | 'prism'
+    | 'cone'
+    | 'cylinder'
+    | 'sphere'
+  width?: number
+  height?: number
+  depth?: number
+  radius?: number
+  title?: string
+}
+
+export type VisualizationSpec =
+  | PlotVisualization
+  | GeometryVisualization
+  | Geometry3DVisualization
 
 const ALLOWED_FUNCTIONS = new Set([
   'x',
@@ -192,6 +213,66 @@ function parseGeometry(
   }
 }
 
+const SHAPES_3D = new Set([
+  'cube',
+  'cuboid',
+  'box',
+  'pyramid',
+  'prism',
+  'cone',
+  'cylinder',
+  'sphere',
+])
+
+function isShape3D(value: unknown): value is Geometry3DVisualization['shape'] {
+  return typeof value === 'string' && SHAPES_3D.has(value)
+}
+
+function isPositiveDimension(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= 10000
+  )
+}
+
+function parseGeometry3D(
+  value: Record<string, unknown>,
+): Geometry3DVisualization | null {
+  if (!isShape3D(value.shape)) {
+    return null
+  }
+
+  const dimensions = ['width', 'height', 'depth', 'radius'] as const
+  for (const dimension of dimensions) {
+    if (
+      value[dimension] !== undefined &&
+      !isPositiveDimension(value[dimension])
+    ) {
+      return null
+    }
+  }
+
+  if (
+    value.title !== undefined &&
+    (typeof value.title !== 'string' ||
+      value.title.length > 80)
+  ) {
+    return null
+  }
+
+  return {
+    type: 'geometry3d',
+    shape: value.shape,
+    ...(typeof value.width === 'number' ? { width: value.width } : {}),
+    ...(typeof value.height === 'number' ? { height: value.height } : {}),
+    ...(typeof value.depth === 'number' ? { depth: value.depth } : {}),
+    ...(typeof value.radius === 'number' ? { radius: value.radius } : {}),
+    ...(typeof value.title === 'string' ? { title: value.title } : {}),
+  }
+}
+
 export function parseVisualizationJson(source: string): VisualizationSpec | null {
   if (source.length > 16000) return null
 
@@ -205,5 +286,6 @@ export function parseVisualizationJson(source: string): VisualizationSpec | null
   if (!isRecord(value)) return null
   if (value.type === 'plot') return parsePlot(value)
   if (value.type === 'geometry') return parseGeometry(value)
+  if (value.type === 'geometry3d') return parseGeometry3D(value)
   return null
 }
