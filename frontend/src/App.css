@@ -858,6 +858,101 @@
   padding: 6px 0;
 }
 
+.visualization-shell {
+  margin: 14px 0 18px;
+  overflow: hidden;
+  border: 1px solid #e8e5f0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.function-plot,
+.geometry-board {
+  width: 100%;
+  height: 340px;
+}
+
+.geometry-board.jxgbox {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  touch-action: none;
+}
+
+.geometry-board .JXG_navigation {
+  z-index: 1;
+}
+
+.function-plot svg {
+  display: block;
+  max-width: 100%;
+}
+
+.function-plot .x.axis .tick text,
+.function-plot .y.axis .tick text {
+  font-family: inherit;
+}
+
+.visualization-legend {
+  display: flex;
+  min-height: 39px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border-top: 1px solid #f0eef5;
+}
+
+.visualization-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #59566b;
+  font-size: 10px;
+}
+
+.visualization-legend > span > i {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.visualization-legend code {
+  overflow-wrap: anywhere;
+  color: #56516f;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.visualization-legend small {
+  width: 100%;
+  color: #9692a1;
+  font-size: 9px;
+}
+
+.result-vector-mark {
+  background: #292643;
+}
+
+.visualization-loading,
+.visualization-error {
+  margin: 12px 0;
+  padding: 12px;
+  color: #777486;
+  border: 1px solid #e8e5f0;
+  border-radius: 9px;
+  background: #fff;
+  font-size: 11px;
+}
+
+.visualization-error {
+  color: #a63e4e;
+  border-color: #f0d7dc;
+  background: #fff8f9;
+}
+
 .typing-indicator {
   display: flex;
   width: fit-content;
