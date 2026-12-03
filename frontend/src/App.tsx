@@ -9,6 +9,7 @@ import {
   ArrowUp,
   Atom,
   BookOpen,
+  Camera,
   Calculator,
   CircleAlert,
   GraduationCap,
@@ -283,6 +284,7 @@ function App() {
   const [model, setModel] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const cameraInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId,
@@ -947,6 +949,16 @@ function App() {
                 aria-label="Chọn ảnh đề bài"
                 disabled={loading}
               />
+              <input
+                ref={cameraInputRef}
+                className="image-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleImageChange}
+                aria-label="Chụp ảnh đề bài"
+                disabled={loading}
+              />
               {image && (
                 <div className="image-preview">
                   <img src={image.dataUrl} alt="Ảnh đề bài đã nén" />
@@ -978,6 +990,16 @@ function App() {
                   disabled={loading}
                 >
                   <Paperclip size={17} />
+                </button>
+                <button
+                  className="attach-button"
+                  type="button"
+                  aria-label="Chụp ảnh đề bài"
+                  title="Chụp ảnh đề bài"
+                  onClick={() => cameraInputRef.current?.click()}
+                  disabled={loading}
+                >
+                  <Camera size={17} />
                 </button>
                 <button
                   className="send-button"
