@@ -9,7 +9,11 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.config import load_project_env
-from backend.prompts import HINT_SYSTEM_INSTRUCTION, SYSTEM_INSTRUCTION
+from backend.prompts import (
+    HINT_SYSTEM_INSTRUCTION,
+    IMAGE_READING_SYSTEM_INSTRUCTION,
+    SYSTEM_INSTRUCTION,
+)
 
 
 class FakeInteractions:
@@ -75,6 +79,10 @@ class ChatApiTests(unittest.TestCase):
             "previous-interaction",
         )
         self.assertEqual(
+            fake_client.interactions.calls[0]["input"],
+            "Giải phương trình x + 1 = 2",
+        )
+        self.assertEqual(
             fake_client.interactions.calls[0]["system_instruction"],
             SYSTEM_INSTRUCTION,
         )
@@ -96,6 +104,59 @@ class ChatApiTests(unittest.TestCase):
             fake_client.interactions.calls[0]["system_instruction"],
             HINT_SYSTEM_INSTRUCTION,
         )
+
+    def test_chat_forwards_image_and_requests_confirmation_before_solving(self) -> None:
+        fake_client = FakeClient()
+        image_data = "aGVsbG8="
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/chat",
+                    json={
+                        "message": "Đọc đề trong ảnh",
+                        "image": {
+                            "data": image_data,
+                            "mime_type": "image/jpeg",
+                        },
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            fake_client.interactions.calls[0]["input"],
+            [
+                {"type": "text", "text": "Đọc đề trong ảnh"},
+                {
+                    "type": "image",
+                    "data": image_data,
+                    "mime_type": "image/jpeg",
+                },
+            ],
+        )
+        self.assertEqual(
+            fake_client.interactions.calls[0]["system_instruction"],
+            IMAGE_READING_SYSTEM_INSTRUCTION,
+        )
+
+    def test_chat_rejects_invalid_image_base64(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GEMINI_API_KEY", None)
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/chat",
+                    json={
+                        "message": "Đọc đề trong ảnh",
+                        "image": {
+                            "data": "not-base64!",
+                            "mime_type": "image/jpeg",
+                        },
+                    },
+                )
+
+        self.assertEqual(response.status_code, 422)
 
     def test_chat_rejects_blank_message(self) -> None:
         with patch.dict(os.environ, {}, clear=False):

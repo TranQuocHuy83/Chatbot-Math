@@ -1,3 +1,4 @@
+import base64
 import os
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Literal
@@ -9,9 +10,34 @@ from google.genai.errors import APIError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.config import load_project_env
-from backend.prompts import HINT_SYSTEM_INSTRUCTION, SYSTEM_INSTRUCTION
+from backend.prompts import (
+    HINT_SYSTEM_INSTRUCTION,
+    IMAGE_READING_SYSTEM_INSTRUCTION,
+    SYSTEM_INSTRUCTION,
+)
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+MAX_IMAGE_BYTES = 5_000_000
+
+
+class ChatImage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    data: str = Field(min_length=1, max_length=7_000_000)
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+
+    @field_validator("data")
+    @classmethod
+    def image_data_must_be_valid_base64(cls, value: str) -> str:
+        try:
+            decoded = base64.b64decode(value, validate=True)
+        except ValueError as exc:
+            raise ValueError("Ảnh gửi lên không phải dữ liệu base64 hợp lệ.") from exc
+        if not decoded:
+            raise ValueError("Ảnh gửi lên không được để trống.")
+        if len(decoded) > MAX_IMAGE_BYTES:
+            raise ValueError("Ảnh sau khi nén không được vượt quá 5 MB.")
+        return value
 
 
 class ChatRequest(BaseModel):
@@ -20,6 +46,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(default=None, max_length=512)
     mode: Literal["full", "hint"] = "full"
+    image: ChatImage | None = None
 
     @field_validator("message")
     @classmethod
@@ -79,14 +106,27 @@ def create_app() -> FastAPI:
             request_options["previous_interaction_id"] = body.conversation_id
 
         try:
+            model_input: str | list[dict[str, str]] = body.message
+            system_instruction = (
+                HINT_SYSTEM_INSTRUCTION
+                if body.mode == "hint"
+                else SYSTEM_INSTRUCTION
+            )
+            if body.image is not None:
+                model_input = [
+                    {"type": "text", "text": body.message},
+                    {
+                        "type": "image",
+                        "data": body.image.data,
+                        "mime_type": body.image.mime_type,
+                    },
+                ]
+                system_instruction = IMAGE_READING_SYSTEM_INSTRUCTION
+
             reply = client.interactions.create(
                 model=request.app.state.model,
-                input=body.message,
-                system_instruction=(
-                    HINT_SYSTEM_INSTRUCTION
-                    if body.mode == "hint"
-                    else SYSTEM_INSTRUCTION
-                ),
+                input=model_input,
+                system_instruction=system_instruction,
                 **request_options,
             )
         except APIError as exc:

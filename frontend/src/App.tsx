@@ -1,5 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import type {
+  ChangeEvent,
+  ClipboardEvent,
+  FormEvent,
+  KeyboardEvent,
+} from 'react'
 import {
   ArrowUp,
   Atom,
@@ -9,6 +14,7 @@ import {
   GraduationCap,
   Menu,
   MessageCircle,
+  Paperclip,
   Plus,
   Shapes,
   ShieldCheck,
@@ -24,6 +30,13 @@ type Message = {
   role: 'user' | 'assistant'
   content: string
   createdAt: string
+  image?: string
+}
+
+type ImageAttachment = {
+  data: string
+  dataUrl: string
+  mimeType: string
 }
 
 type Conversation = {
@@ -184,6 +197,60 @@ function getErrorMessage(payload: unknown, status: number): string {
   return `Yêu cầu chưa thành công (HTTP ${status}). Vui lòng thử lại.`
 }
 
+async function compressImage(file: File): Promise<ImageAttachment> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Vui lòng chọn một tệp hình ảnh.')
+  }
+  if (file.size > 20_000_000) {
+    throw new Error('Ảnh gốc quá lớn (tối đa 20 MB).')
+  }
+
+  const bitmap = await createImageBitmap(file)
+  try {
+    const scale = Math.min(1, 1500 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Không thể xử lý ảnh trên trình duyệt này.')
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+
+    const createBlob = (quality: number) =>
+      new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => {
+            if (blob) resolve(blob)
+            else reject(new Error('Không thể nén ảnh đã chọn.'))
+          },
+          'image/jpeg',
+          quality,
+        )
+      })
+
+    let blob = await createBlob(0.82)
+    if (blob.size > 5_000_000) blob = await createBlob(0.62)
+    if (blob.size > 5_000_000) {
+      throw new Error('Ảnh vẫn quá lớn sau khi nén. Vui lòng chọn ảnh khác.')
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => {
+        if (typeof reader.result === 'string') resolve(reader.result)
+        else reject(new Error('Không thể đọc ảnh đã nén.'))
+      }
+      reader.onerror = () => reject(new Error('Không thể đọc ảnh đã nén.'))
+      reader.readAsDataURL(blob)
+    })
+    const data = dataUrl.split(',', 2)[1]
+    if (!data) throw new Error('Dữ liệu ảnh đã nén không hợp lệ.')
+
+    return { data, dataUrl, mimeType: 'image/jpeg' }
+  } finally {
+    bitmap.close()
+  }
+}
+
 function loadChatMode(): ChatMode {
   try {
     return localStorage.getItem(MODE_STORAGE_KEY) === 'hint' ? 'hint' : 'full'
@@ -207,6 +274,7 @@ function App() {
   )
   const [activeTopic, setActiveTopic] = useState<string | null>(null)
   const [input, setInput] = useState('')
+  const [image, setImage] = useState<ImageAttachment | null>(null)
   const [mode, setMode] = useState<ChatMode>(loadChatMode)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(historyLoad.error)
@@ -214,6 +282,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [model, setModel] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId,
@@ -240,7 +309,22 @@ function App() {
     setConversations(updated)
 
     try {
-      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated))
+      localStorage.setItem(
+        HISTORY_STORAGE_KEY,
+        JSON.stringify(
+          updated.map((conversation) => ({
+            ...conversation,
+            messages: conversation.messages.map(
+              ({ id, role, content, createdAt }) => ({
+                id,
+                role,
+                content,
+                createdAt,
+              }),
+            ),
+          })),
+        ),
+      )
     } catch (caught) {
       console.error(
         'Không thể lưu lịch sử hội thoại.',
@@ -281,6 +365,7 @@ function App() {
     setActiveConversationId(null)
     setActiveTopic(null)
     setInput('')
+    setImage(null)
     setError(null)
     setSidebarOpen(false)
     textareaRef.current?.focus()
@@ -290,13 +375,18 @@ function App() {
     setActiveConversationId(null)
     setActiveTopic(topic.title)
     setInput('')
+    setImage(null)
     setError(null)
     setSidebarOpen(false)
   }
 
-  const sendMessage = async (rawMessage = input) => {
+  const sendMessage = async (rawMessage = input, attachment = image) => {
     const message = rawMessage.trim()
-    if (!message || loading) return
+    if ((!message && !attachment) || loading) return
+    const prompt =
+      message ||
+      'Hãy đọc đề bài trong ảnh và hỏi lại để xác nhận nội dung trước khi giải.'
+    const displayMessage = message || 'Đề bài trong ảnh'
 
     const localConversationId = activeConversation?.id ?? crypto.randomUUID()
     const isNewConversation = !activeConversation
@@ -304,14 +394,15 @@ function App() {
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: message,
+      content: displayMessage,
       createdAt: messageTime,
+      ...(attachment ? { image: attachment.dataUrl } : {}),
     }
 
     setError(null)
     const updatedConversation: Conversation = {
       id: localConversationId,
-      title: activeConversation?.title ?? getConversationTitle(message),
+      title: activeConversation?.title ?? getConversationTitle(displayMessage),
       messages: [...messages, userMessage],
       conversationId: activeConversation?.conversationId ?? null,
       updatedAt: messageTime,
@@ -323,6 +414,7 @@ function App() {
     setActiveConversationId(localConversationId)
     setActiveTopic(null)
     setInput('')
+    setImage(null)
     setLoading(true)
     setSidebarOpen(false)
 
@@ -331,9 +423,17 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message,
+          message: prompt,
           conversation_id: activeConversation?.conversationId ?? null,
           mode,
+          ...(attachment
+            ? {
+                image: {
+                  data: attachment.data,
+                  mime_type: attachment.mimeType,
+                },
+              }
+            : {}),
         }),
       })
       let payload: unknown
@@ -395,6 +495,7 @@ function App() {
       )
       if (isNewConversation) setActiveConversationId(null)
       setInput(message)
+      setImage(attachment)
       setError(
         caught instanceof Error
           ? caught.message
@@ -411,6 +512,7 @@ function App() {
     setActiveConversationId(conversation.id)
     setActiveTopic(null)
     setInput('')
+    setImage(null)
     setError(null)
     setSidebarOpen(false)
   }
@@ -418,6 +520,38 @@ function App() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     void sendMessage()
+  }
+
+  const addImage = async (file: File | undefined) => {
+    if (!file || loading) return
+    try {
+      const compressed = await compressImage(file)
+      setImage(compressed)
+      setError(null)
+      textareaRef.current?.focus()
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Không thể xử lý ảnh. Vui lòng thử lại.',
+      )
+    }
+  }
+
+  const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+    void addImage(event.currentTarget.files?.[0])
+    event.currentTarget.value = ''
+  }
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const imageItem = Array.from(event.clipboardData.items).find((item) =>
+      item.type.startsWith('image/'),
+    )
+    if (!imageItem) return
+    const file = imageItem.getAsFile()
+    if (!file) return
+    event.preventDefault()
+    void addImage(file)
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -681,7 +815,16 @@ function App() {
                           <MarkdownMessage content={message.content} />
                         </Suspense>
                       ) : (
-                        <p>{message.content}</p>
+                        <>
+                          {message.image && (
+                            <img
+                              className="message-image"
+                              src={message.image}
+                              alt="Ảnh đề bài đã gửi"
+                            />
+                          )}
+                          <p>{message.content}</p>
+                        </>
                       )}
                     </div>
                     {message.role === 'assistant' && mode === 'hint' && (
@@ -788,23 +931,58 @@ function App() {
                 ref={textareaRef}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
+                onPaste={handlePaste}
                 onKeyDown={handleKeyDown}
                 placeholder="Nhập câu hỏi hoặc đề bài Toán..."
                 rows={1}
                 aria-label="Nhập câu hỏi Toán"
                 disabled={loading}
               />
+              <input
+                ref={imageInputRef}
+                className="image-input"
+                type="file"
+                accept="image/*"
+                onChange={handleImageChange}
+                aria-label="Chọn ảnh đề bài"
+                disabled={loading}
+              />
+              {image && (
+                <div className="image-preview">
+                  <img src={image.dataUrl} alt="Ảnh đề bài đã nén" />
+                  <span>Ảnh đề bài đã nén</span>
+                  <button
+                    className="icon-button image-remove"
+                    type="button"
+                    aria-label="Gỡ ảnh"
+                    onClick={() => setImage(null)}
+                    disabled={loading}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              )}
               <div className="composer-toolbar">
                 <div className="composer-hint">
                   <MessageCircle size={14} />
                   <span>
-                    <kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> xuống dòng
+                    <kbd>Enter</kbd> gửi · <kbd>Shift + Enter</kbd> xuống dòng ·
+                    dán ảnh bằng <kbd>Ctrl + V</kbd>
                   </span>
                 </div>
                 <button
+                  className="attach-button"
+                  type="button"
+                  aria-label="Đính kèm ảnh đề bài"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={loading}
+                >
+                  <Paperclip size={17} />
+                </button>
+                <button
                   className="send-button"
                   type="submit"
-                  disabled={!input.trim() || loading}
+                  disabled={(!input.trim() && !image) || loading}
                   aria-label="Gửi câu hỏi"
                 >
                   {loading ? (

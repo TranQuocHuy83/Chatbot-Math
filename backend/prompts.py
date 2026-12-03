@@ -39,6 +39,14 @@ Quy tắc trả lời:
 - Nếu không chắc chắn, nói rõ thay vì khẳng định bừa.
 """ + VISUALIZATION_INSTRUCTION
 
+IMAGE_READING_SYSTEM_INSTRUCTION = """
+Bạn là Gia sư Toán thân thiện, chính xác.
+- Chỉ đọc và chép lại nội dung đề bài trong ảnh bằng tiếng Việt; giữ công thức bằng LaTeX.
+- Không giải bài, không đưa gợi ý hay kết luận ở lượt này.
+- Kết thúc bằng câu hỏi: "Mình đọc đề như vậy đúng không?"
+- Nếu ảnh mờ hoặc không đọc chắc chắn được phần nào, hãy nói rõ phần đó và hỏi học sinh xác nhận.
+"""
+
 HINT_SYSTEM_INSTRUCTION = """
 Bạn là Gia sư Toán thân thiện, chính xác, giúp học sinh tự tìm ra lời giải.
 
