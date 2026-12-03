@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.config import load_project_env
-from backend.prompts import SYSTEM_INSTRUCTION
+from backend.prompts import HINT_SYSTEM_INSTRUCTION, SYSTEM_INSTRUCTION
 
 
 class FakeInteractions:
@@ -79,11 +79,38 @@ class ChatApiTests(unittest.TestCase):
             SYSTEM_INSTRUCTION,
         )
 
+    def test_chat_uses_hint_instruction_when_hint_mode_is_selected(self) -> None:
+        fake_client = FakeClient()
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/chat",
+                    json={"message": "Giúp em giải phương trình", "mode": "hint"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            fake_client.interactions.calls[0]["system_instruction"],
+            HINT_SYSTEM_INSTRUCTION,
+        )
+
     def test_chat_rejects_blank_message(self) -> None:
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GEMINI_API_KEY", None)
             with TestClient(create_app()) as client:
                 response = client.post("/api/chat", json={"message": "   "})
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_chat_rejects_unsupported_mode(self) -> None:
+        with TestClient(create_app()) as client:
+            response = client.post(
+                "/api/chat",
+                json={"message": "Giải bài này", "mode": "unknown"},
+            )
 
         self.assertEqual(response.status_code, 422)
 

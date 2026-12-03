@@ -43,8 +43,10 @@ type Topic = {
 }
 
 type HealthStatus = 'checking' | 'ready' | 'needs-key' | 'offline'
+type ChatMode = 'full' | 'hint'
 
 const HISTORY_STORAGE_KEY = 'mathmate.conversations.v1'
+const MODE_STORAGE_KEY = 'mathmate.chat-mode.v1'
 const EMPTY_MESSAGES: Message[] = []
 
 type ChatResponse = {
@@ -182,6 +184,18 @@ function getErrorMessage(payload: unknown, status: number): string {
   return `Yêu cầu chưa thành công (HTTP ${status}). Vui lòng thử lại.`
 }
 
+function loadChatMode(): ChatMode {
+  try {
+    return localStorage.getItem(MODE_STORAGE_KEY) === 'hint' ? 'hint' : 'full'
+  } catch (caught) {
+    console.error(
+      'Không thể tải chế độ chat đã lưu.',
+      caught instanceof Error ? caught.message : caught,
+    )
+    return 'full'
+  }
+}
+
 function App() {
   const [historyLoad] = useState(loadConversations)
   const [conversations, setConversations] = useState<Conversation[]>(
@@ -193,6 +207,7 @@ function App() {
   )
   const [activeTopic, setActiveTopic] = useState<string | null>(null)
   const [input, setInput] = useState('')
+  const [mode, setMode] = useState<ChatMode>(loadChatMode)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(historyLoad.error)
   const [health, setHealth] = useState<HealthStatus>('checking')
@@ -205,6 +220,17 @@ function App() {
   )
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
   const selectedTopic = suggestions.find((topic) => topic.title === activeTopic)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, mode)
+    } catch (caught) {
+      console.error(
+        'Không thể lưu chế độ chat.',
+        caught instanceof Error ? caught.message : caught,
+      )
+    }
+  }, [mode])
 
   const updateConversations = (
     update: (current: Conversation[]) => Conversation[],
@@ -307,6 +333,7 @@ function App() {
         body: JSON.stringify({
           message,
           conversation_id: activeConversation?.conversationId ?? null,
+          mode,
         }),
       })
       let payload: unknown
@@ -491,16 +518,6 @@ function App() {
           )}
         </div>
 
-        <div className="sidebar-note">
-          <div className="sidebar-note-icon">
-            <Sparkles size={16} />
-          </div>
-          <div>
-            <strong>Học theo cách của bạn</strong>
-            <p>Hỏi bất cứ điều gì. Mỗi bước đều đáng giá.</p>
-          </div>
-        </div>
-
         <div className="sidebar-footer">
           <div className="avatar avatar-student">B</div>
           <div className="student-copy">
@@ -667,6 +684,32 @@ function App() {
                         <p>{message.content}</p>
                       )}
                     </div>
+                    {message.role === 'assistant' && mode === 'hint' && (
+                      <div className="message-actions">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void sendMessage(
+                              'Cho tôi một gợi ý khác để tự làm tiếp, đừng tiết lộ đáp án cuối.',
+                            )
+                          }
+                          disabled={loading}
+                        >
+                          Cho tôi gợi ý khác
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void sendMessage(
+                              'Vui lòng trình bày lời giải đầy đủ cho bài toán vừa rồi.',
+                            )
+                          }
+                          disabled={loading}
+                        >
+                          Xem lời giải
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               ))}
@@ -721,6 +764,26 @@ function App() {
             )}
 
             <form className="composer" onSubmit={handleSubmit}>
+              <div className="mode-toggle" role="group" aria-label="Chế độ trả lời">
+                <button
+                  type="button"
+                  className={mode === 'full' ? 'mode-option mode-option-active' : 'mode-option'}
+                  aria-pressed={mode === 'full'}
+                  onClick={() => setMode('full')}
+                  disabled={loading}
+                >
+                  Giải đầy đủ
+                </button>
+                <button
+                  type="button"
+                  className={mode === 'hint' ? 'mode-option mode-option-active' : 'mode-option'}
+                  aria-pressed={mode === 'hint'}
+                  onClick={() => setMode('hint')}
+                  disabled={loading}
+                >
+                  Gợi ý từng bước
+                </button>
+              </div>
               <textarea
                 ref={textareaRef}
                 value={input}

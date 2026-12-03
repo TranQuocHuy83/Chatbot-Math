@@ -242,12 +242,14 @@ Request:
 ```json
 {
   "message": "Giải phương trình 2x + 5 = 13",
-  "conversation_id": "id-từ-lượt-trước-hoặc-null"
+  "conversation_id": "id-từ-lượt-trước-hoặc-null",
+  "mode": "full"
 }
 ```
 
 - `message`: bắt buộc, sau khi bỏ khoảng trắng phải còn nội dung; tối đa 8.000 ký tự.
 - `conversation_id`: tùy chọn; frontend gửi ID của interaction trước để Gemini nối ngữ cảnh.
+- `mode`: tùy chọn; `full` để nhận lời giải đầy đủ (mặc định) hoặc `hint` để nhận từng gợi ý một.
 - Trường JSON ngoài schema bị từ chối.
 
 Response thành công:

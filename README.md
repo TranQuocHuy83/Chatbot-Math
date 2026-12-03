@@ -6,6 +6,7 @@
 
 - Giao diện responsive, có gợi ý câu hỏi, trạng thái kết nối, thông báo lỗi và nút bắt đầu hội thoại mới.
 - Hiển thị Markdown và công thức LaTeX; lời giải tập trung vào đáp án, các bước làm và ví dụ.
+- Có thể chọn giải đầy đủ hoặc gợi ý từng bước; lựa chọn chế độ được lưu trên trình duyệt.
 - Backend giữ khóa Gemini ở phía server và duy trì ngữ cảnh theo từng hội thoại.
 - Có thể tiếp tục dùng chatbot terminal cũ bằng `python main.py`.
 

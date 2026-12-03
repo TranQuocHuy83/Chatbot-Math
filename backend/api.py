@@ -1,6 +1,6 @@
 import os
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import AsyncIterator, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +9,7 @@ from google.genai.errors import APIError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.config import load_project_env
-from backend.prompts import SYSTEM_INSTRUCTION
+from backend.prompts import HINT_SYSTEM_INSTRUCTION, SYSTEM_INSTRUCTION
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
@@ -19,6 +19,7 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(default=None, max_length=512)
+    mode: Literal["full", "hint"] = "full"
 
     @field_validator("message")
     @classmethod
@@ -81,7 +82,11 @@ def create_app() -> FastAPI:
             reply = client.interactions.create(
                 model=request.app.state.model,
                 input=body.message,
-                system_instruction=SYSTEM_INSTRUCTION,
+                system_instruction=(
+                    HINT_SYSTEM_INSTRUCTION
+                    if body.mode == "hint"
+                    else SYSTEM_INSTRUCTION
+                ),
                 **request_options,
             )
         except APIError as exc:
