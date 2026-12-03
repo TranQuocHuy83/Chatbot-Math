@@ -1,0 +1,767 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
+import {
+  ArrowUp,
+  Atom,
+  BookOpen,
+  Calculator,
+  CircleAlert,
+  GraduationCap,
+  Menu,
+  MessageCircle,
+  Plus,
+  Shapes,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from 'lucide-react'
+import './App.css'
+
+const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
+
+type Message = {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  createdAt: string
+}
+
+type Conversation = {
+  id: string
+  title: string
+  messages: Message[]
+  conversationId: string | null
+  updatedAt: string
+}
+
+type Topic = {
+  icon: typeof Calculator
+  title: string
+  description: string
+  questions: string[]
+  color: string
+}
+
+type HealthStatus = 'checking' | 'ready' | 'needs-key' | 'offline'
+
+const HISTORY_STORAGE_KEY = 'mathmate.conversations.v1'
+const EMPTY_MESSAGES: Message[] = []
+
+type ChatResponse = {
+  answer: string
+  conversation_id: string
+}
+
+const topics: Topic[] = [
+  {
+    icon: Calculator,
+    title: 'Đại số',
+    description: 'Gỡ rối phương trình và biểu thức',
+    questions: [
+      'Hướng dẫn giải phương trình bậc hai và cho một ví dụ.',
+      'Phân tích đa thức x² - 5x + 6 thành nhân tử như thế nào?',
+      'Giải thích hằng đẳng thức hiệu hai bình phương và cho ví dụ.',
+    ],
+    color: 'violet',
+  },
+  {
+    icon: Shapes,
+    title: 'Hình học',
+    description: 'Khám phá hình vẽ và định lý',
+    questions: [
+      'Giải thích định lý Pythagoras kèm một ví dụ thực tế.',
+      'Làm thế nào tính diện tích hình tròn? Giải thích công thức.',
+      'Nêu các dấu hiệu nhận biết hai tam giác đồng dạng.',
+    ],
+    color: 'blue',
+  },
+  {
+    icon: Atom,
+    title: 'Giải tích',
+    description: 'Hiểu đạo hàm theo cách trực quan',
+    questions: [
+      'Đạo hàm là gì? Giải thích đơn giản và cho ví dụ.',
+      'Tính đạo hàm của f(x) = x³ - 2x + 1 và trình bày từng bước.',
+      'Đạo hàm giúp tìm cực đại, cực tiểu của hàm số như thế nào?',
+    ],
+    color: 'orange',
+  },
+]
+
+const quickReview: Topic = {
+  icon: BookOpen,
+  title: 'Ôn tập nhanh',
+  description: 'Ôn tập các mảng lớn của Toán học',
+  questions: [
+    'Ôn tập nhanh mảng Số học: hệ thống các chủ đề cốt lõi, quy tắc quan trọng và ví dụ tiêu biểu.',
+    'Ôn tập nhanh mảng Đại số: tổng quan về biểu thức, phương trình, bất phương trình, hệ phương trình và các dạng bài chính kèm ví dụ.',
+    'Ôn tập nhanh mảng Hình học: tổng hợp kiến thức hình phẳng và hình không gian, định lý, công thức diện tích, thể tích cùng ví dụ.',
+    'Ôn tập nhanh mảng Hàm số và Giải tích: tổng quan về hàm số, đồ thị, giới hạn, đạo hàm, tích phân và các công thức cần nhớ.',
+    'Ôn tập nhanh mảng Lượng giác: hệ thống các tỉ số lượng giác, công thức biến đổi, phương trình lượng giác và ví dụ minh họa.',
+    'Ôn tập nhanh mảng Xác suất và Thống kê: tổng quan quy tắc đếm, xác suất, cách đọc và xử lý số liệu thống kê kèm ví dụ.',
+  ],
+  color: 'green',
+}
+
+function isMessage(value: unknown): value is Message {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'role' in value &&
+    (value.role === 'user' || value.role === 'assistant') &&
+    'content' in value &&
+    typeof value.content === 'string' &&
+    'createdAt' in value &&
+    typeof value.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(value.createdAt))
+  )
+}
+
+function isConversation(value: unknown): value is Conversation {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    'title' in value &&
+    typeof value.title === 'string' &&
+    'messages' in value &&
+    Array.isArray(value.messages) &&
+    value.messages.every(isMessage) &&
+    'conversationId' in value &&
+    (typeof value.conversationId === 'string' || value.conversationId === null) &&
+    'updatedAt' in value &&
+    typeof value.updatedAt === 'string' &&
+    !Number.isNaN(Date.parse(value.updatedAt))
+  )
+}
+
+function loadConversations(): {
+  conversations: Conversation[]
+  error: string | null
+} {
+  try {
+    const stored = localStorage.getItem(HISTORY_STORAGE_KEY)
+    if (!stored) return { conversations: [], error: null }
+
+    const parsed: unknown = JSON.parse(stored)
+    if (!Array.isArray(parsed) || !parsed.every(isConversation)) {
+      throw new Error('Dữ liệu lịch sử không đúng định dạng.')
+    }
+
+    return { conversations: parsed, error: null }
+  } catch (caught) {
+    return {
+      conversations: [],
+      error:
+        caught instanceof Error
+          ? `Không thể tải lịch sử hội thoại: ${caught.message}`
+          : 'Không thể tải lịch sử hội thoại.',
+    }
+  }
+}
+
+function getConversationTitle(message: string): string {
+  const title = message.replace(/\s+/g, ' ').trim()
+  return title.length > 48 ? `${title.slice(0, 48).trimEnd()}…` : title
+}
+
+const suggestions: Topic[] = [...topics, quickReview]
+
+function getErrorMessage(payload: unknown, status: number): string {
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'detail' in payload &&
+    typeof payload.detail === 'string'
+  ) {
+    return payload.detail
+  }
+  return `Yêu cầu chưa thành công (HTTP ${status}). Vui lòng thử lại.`
+}
+
+function App() {
+  const [historyLoad] = useState(loadConversations)
+  const [conversations, setConversations] = useState<Conversation[]>(
+    historyLoad.conversations,
+  )
+  const conversationsRef = useRef(conversations)
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(
+    null,
+  )
+  const [activeTopic, setActiveTopic] = useState<string | null>(null)
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(historyLoad.error)
+  const [health, setHealth] = useState<HealthStatus>('checking')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [model, setModel] = useState('')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const activeConversation = conversations.find(
+    (conversation) => conversation.id === activeConversationId,
+  )
+  const messages = activeConversation?.messages ?? EMPTY_MESSAGES
+  const selectedTopic = suggestions.find((topic) => topic.title === activeTopic)
+
+  const updateConversations = (
+    update: (current: Conversation[]) => Conversation[],
+  ) => {
+    const updated = update(conversationsRef.current)
+    conversationsRef.current = updated
+    setConversations(updated)
+
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated))
+    } catch (caught) {
+      console.error(
+        'Không thể lưu lịch sử hội thoại.',
+        caught instanceof Error ? caught.message : caught,
+      )
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/health', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Backend trả về HTTP ${response.status}.`)
+        }
+        return (await response.json()) as {
+          configured: boolean
+          model: string
+        }
+      })
+      .then((data) => {
+        setHealth(data.configured ? 'ready' : 'needs-key')
+        setModel(data.model)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setHealth('offline')
+        }
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages, loading])
+
+  const startNewChat = () => {
+    setActiveConversationId(null)
+    setActiveTopic(null)
+    setInput('')
+    setError(null)
+    setSidebarOpen(false)
+    textareaRef.current?.focus()
+  }
+
+  const selectTopic = (topic: Topic) => {
+    setActiveConversationId(null)
+    setActiveTopic(topic.title)
+    setInput('')
+    setError(null)
+    setSidebarOpen(false)
+  }
+
+  const sendMessage = async (rawMessage = input) => {
+    const message = rawMessage.trim()
+    if (!message || loading) return
+
+    const localConversationId = activeConversation?.id ?? crypto.randomUUID()
+    const isNewConversation = !activeConversation
+    const messageTime = new Date().toISOString()
+    const userMessage: Message = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: message,
+      createdAt: messageTime,
+    }
+
+    setError(null)
+    const updatedConversation: Conversation = {
+      id: localConversationId,
+      title: activeConversation?.title ?? getConversationTitle(message),
+      messages: [...messages, userMessage],
+      conversationId: activeConversation?.conversationId ?? null,
+      updatedAt: messageTime,
+    }
+    updateConversations((current) => [
+      updatedConversation,
+      ...current.filter((conversation) => conversation.id !== localConversationId),
+    ])
+    setActiveConversationId(localConversationId)
+    setActiveTopic(null)
+    setInput('')
+    setLoading(true)
+    setSidebarOpen(false)
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          conversation_id: activeConversation?.conversationId ?? null,
+        }),
+      })
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch {
+        throw new Error(
+          response.ok
+            ? 'Backend trả về dữ liệu không hợp lệ.'
+            : `Backend trả về lỗi HTTP ${response.status}. Hãy kiểm tra log backend.`,
+        )
+      }
+
+      if (!response.ok) {
+        throw new Error(getErrorMessage(payload, response.status))
+      }
+
+      if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        !('answer' in payload) ||
+        typeof payload.answer !== 'string' ||
+        !('conversation_id' in payload) ||
+        typeof payload.conversation_id !== 'string'
+      ) {
+        throw new Error('Dữ liệu trả về từ máy chủ không hợp lệ.')
+      }
+
+      const result = payload as ChatResponse
+      const assistantMessage: Message = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: result.answer,
+        createdAt: new Date().toISOString(),
+      }
+      updateConversations((current) =>
+        current.map((conversation) =>
+          conversation.id === localConversationId
+            ? {
+                ...conversation,
+                messages: [...conversation.messages, assistantMessage],
+                conversationId: result.conversation_id,
+                updatedAt: assistantMessage.createdAt,
+              }
+            : conversation,
+        ),
+      )
+    } catch (caught) {
+      updateConversations((current) =>
+        current.flatMap((conversation) => {
+          if (conversation.id !== localConversationId) return [conversation]
+
+          const remainingMessages = conversation.messages.filter(
+            (item) => item.id !== userMessage.id,
+          )
+          if (isNewConversation && remainingMessages.length === 0) return []
+          return [{ ...conversation, messages: remainingMessages }]
+        }),
+      )
+      if (isNewConversation) setActiveConversationId(null)
+      setInput(message)
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Đã xảy ra lỗi không xác định. Vui lòng thử lại.',
+      )
+      textareaRef.current?.focus()
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const openConversation = (conversation: Conversation) => {
+    if (loading) return
+    setActiveConversationId(conversation.id)
+    setActiveTopic(null)
+    setInput('')
+    setError(null)
+    setSidebarOpen(false)
+  }
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void sendMessage()
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      void sendMessage()
+    }
+  }
+
+  const statusLabel = {
+    checking: 'Đang kết nối',
+    ready: 'Gia sư đang online',
+    'needs-key': 'Cần cấu hình API',
+    offline: 'Backend chưa kết nối',
+  }[health]
+
+  return (
+    <div className="app-shell">
+      {sidebarOpen && (
+        <button
+          className="sidebar-backdrop"
+          aria-label="Đóng menu"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+        <div className="brand">
+          <div className="brand-mark">
+            <GraduationCap size={22} strokeWidth={2.2} />
+          </div>
+          <div className="brand-copy">
+            <strong>mathmate</strong>
+            <span>GIA SƯ CỦA BẠN</span>
+          </div>
+          <button
+            className="icon-button sidebar-close"
+            aria-label="Đóng menu"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <X size={19} />
+          </button>
+        </div>
+
+        <button
+          className="new-chat-button"
+          onClick={startNewChat}
+          disabled={loading}
+        >
+          <Plus size={18} />
+          <span>Cuộc trò chuyện mới</span>
+        </button>
+
+        <div className="sidebar-section">
+          <p className="section-label">KHÁM PHÁ TOÁN HỌC</p>
+          {topics.map((topic) => {
+            const Icon = topic.icon
+            return (
+              <button
+                className={`topic-link ${activeTopic === topic.title ? 'topic-link-active' : ''}`}
+                key={topic.title}
+                onClick={() => selectTopic(topic)}
+              >
+                <Icon size={17} />
+                <span>{topic.title}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="sidebar-history">
+          <p className="section-label">LỊCH SỬ HỘI THOẠI</p>
+          {conversations.length === 0 ? (
+            <p className="history-empty">Các cuộc trò chuyện sẽ hiện ở đây.</p>
+          ) : (
+            <div className="history-list">
+              {[...conversations]
+                .sort(
+                  (first, second) =>
+                    Date.parse(second.updatedAt) - Date.parse(first.updatedAt),
+                )
+                .map((conversation) => (
+                  <button
+                    className={`history-item ${activeConversationId === conversation.id ? 'history-item-active' : ''}`}
+                    key={conversation.id}
+                    onClick={() => openConversation(conversation)}
+                    disabled={loading}
+                    aria-current={
+                      activeConversationId === conversation.id ? 'page' : undefined
+                    }
+                    title={conversation.title}
+                  >
+                    <MessageCircle size={15} />
+                    <span>{conversation.title}</span>
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+
+        <div className="sidebar-note">
+          <div className="sidebar-note-icon">
+            <Sparkles size={16} />
+          </div>
+          <div>
+            <strong>Học theo cách của bạn</strong>
+            <p>Hỏi bất cứ điều gì. Mỗi bước đều đáng giá.</p>
+          </div>
+        </div>
+
+        <div className="sidebar-footer">
+          <div className="avatar avatar-student">B</div>
+          <div className="student-copy">
+            <strong>Góc học tập</strong>
+            <span>Sẵn sàng khám phá</span>
+          </div>
+          <ShieldCheck size={17} className="privacy-icon" />
+        </div>
+      </aside>
+
+      <main className="main-panel">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              className="icon-button menu-button"
+              aria-label="Mở menu"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu size={21} />
+            </button>
+            <div className="breadcrumb">
+              <span>Không gian học tập</span>
+              <span className="breadcrumb-divider">/</span>
+              <strong>Gia sư Toán</strong>
+            </div>
+          </div>
+          <div className="topbar-actions">
+            <div className={`connection-status status-${health}`}>
+              <span className="status-dot" />
+              <span>{statusLabel}</span>
+            </div>
+            <button
+              className="top-new-chat"
+              onClick={startNewChat}
+              disabled={loading}
+              title="Bắt đầu cuộc trò chuyện mới"
+            >
+              <Plus size={17} />
+              <span>Mới</span>
+            </button>
+          </div>
+        </header>
+
+        <section className="chat-area" aria-live="polite">
+          {messages.length === 0 ? (
+            <div className="welcome-screen">
+              <div className="welcome-orbit">
+                <div className="orbit orbit-one" />
+                <div className="orbit orbit-two" />
+                <div className="orbit-core">
+                  <GraduationCap size={32} />
+                </div>
+                <span className="orbit-sparkle sparkle-one">✦</span>
+                <span className="orbit-sparkle sparkle-two">✧</span>
+              </div>
+              <div className="welcome-eyebrow">
+                <Sparkles size={14} />
+                <span>HỌC TOÁN THEO CÁCH THẬT DỄ HIỂU</span>
+              </div>
+              <h1>
+                Mỗi bài toán,
+                <br />
+                <span>một bước tiến.</span>
+              </h1>
+              <p className="welcome-description">
+                Hỏi công thức, gửi bài tập hay cùng khám phá một khái niệm mới.
+                Gia sư luôn sẵn sàng đồng hành cùng bạn.
+              </p>
+
+              {selectedTopic ? (
+                <div
+                  className={`topic-explorer ${selectedTopic === quickReview ? 'topic-explorer-review' : ''}`}
+                >
+                  <h2>
+                    {selectedTopic === quickReview
+                      ? 'Chọn mảng muốn ôn tập'
+                      : `Khám phá ${selectedTopic.title.toLowerCase()}`}
+                  </h2>
+                  <p>
+                    {selectedTopic === quickReview
+                      ? 'Mỗi gợi ý sẽ giúp bạn hệ thống kiến thức của một mảng lớn.'
+                      : 'Chọn một câu hỏi gợi ý hoặc nhập câu hỏi của riêng bạn bên dưới.'}
+                  </p>
+                  <div className="topic-question-list">
+                    {selectedTopic.questions.map((question) => (
+                      <button
+                        className="topic-question"
+                        key={question}
+                        onClick={() => void sendMessage(question)}
+                        disabled={loading}
+                      >
+                        <span>{question}</span>
+                        <span aria-hidden="true">↗</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="suggestion-grid">
+                  {suggestions.map((item) => {
+                    const Icon = item.icon
+                    return (
+                      <button
+                        className="suggestion-card"
+                        key={item.title}
+                        onClick={() => selectTopic(item)}
+                      >
+                        <span className={`suggestion-icon ${item.color}`}>
+                          <Icon size={19} />
+                        </span>
+                        <span className="suggestion-copy">
+                          <strong>{item.title}</strong>
+                          <span>{item.description}</span>
+                        </span>
+                        <span className="suggestion-arrow">↗</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="conversation">
+              {messages.map((message) => (
+                <article
+                  className={`message-row message-${message.role}`}
+                  key={message.id}
+                >
+                  <div
+                    className={`avatar message-avatar ${message.role === 'assistant' ? 'avatar-tutor' : 'avatar-user'}`}
+                  >
+                    {message.role === 'assistant' ? (
+                      <Sparkles size={17} />
+                    ) : (
+                      'B'
+                    )}
+                  </div>
+                  <div className="message-body">
+                    <div className="message-meta">
+                      <strong>
+                        {message.role === 'assistant' ? 'Gia sư Toán' : 'Bạn'}
+                      </strong>
+                      <time>
+                        {new Date(message.createdAt).toLocaleTimeString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </time>
+                    </div>
+                    <div
+                      className={`message-content ${message.role === 'user' ? 'user-content' : 'assistant-content'}`}
+                    >
+                      {message.role === 'assistant' ? (
+                        <Suspense
+                          fallback={
+                            <span className="markdown-loading">
+                              Đang hiển thị lời giải...
+                            </span>
+                          }
+                        >
+                          <MarkdownMessage content={message.content} />
+                        </Suspense>
+                      ) : (
+                        <p>{message.content}</p>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              ))}
+
+              {loading && (
+                <article className="message-row message-assistant">
+                  <div className="avatar message-avatar avatar-tutor">
+                    <Sparkles size={17} />
+                  </div>
+                  <div className="message-body">
+                    <div className="message-meta">
+                      <strong>Gia sư Toán</strong>
+                      <span className="thinking-label">đang suy nghĩ</span>
+                    </div>
+                    <div className="typing-indicator" aria-label="Đang tải">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                  </div>
+                </article>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          )}
+        </section>
+
+        <footer className="composer-wrap">
+          <div className="composer-inner">
+            {error && (
+              <div className="error-banner" role="alert">
+                <CircleAlert size={18} />
+                <span>{error}</span>
+                <button
+                  className="icon-button"
+                  aria-label="Đóng thông báo"
+                  onClick={() => setError(null)}
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            )}
+            {health === 'needs-key' && (
+              <div className="setup-hint" role="status">
+                Backend đã chạy nhưng chưa có <code>GEMINI_API_KEY</code>.
+              </div>
+            )}
+            {health === 'offline' && (
+              <div className="setup-hint" role="status">
+                Không kết nối được backend. Hãy chạy server Python ở cổng 8000.
+              </div>
+            )}
+
+            <form className="composer" onSubmit={handleSubmit}>
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Nhập câu hỏi hoặc đề bài Toán..."
+                rows={1}
+                aria-label="Nhập câu hỏi Toán"
+                disabled={loading}
+              />
+              <div className="composer-toolbar">
+                <div className="composer-hint">
+                  <MessageCircle size={14} />
+                  <span>
+                    <kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> xuống dòng
+                  </span>
+                </div>
+                <button
+                  className="send-button"
+                  type="submit"
+                  disabled={!input.trim() || loading}
+                  aria-label="Gửi câu hỏi"
+                >
+                  {loading ? (
+                    <span className="send-spinner" />
+                  ) : (
+                    <ArrowUp size={19} strokeWidth={2.5} />
+                  )}
+                </button>
+              </div>
+            </form>
+            <p className="disclaimer">
+              <Sparkles size={12} />
+              Gia sư AI có thể nhầm — hãy kiểm tra lại kết quả quan trọng.
+              {model && <span className="model-label"> · {model}</span>}
+            </p>
+          </div>
+        </footer>
+      </main>
+    </div>
+  )
+}
+
+export default App

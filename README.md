@@ -1,0 +1,99 @@
+# Mathmate — Gia sư Toán AI
+
+Ứng dụng hỏi đáp Toán bằng tiếng Việt, gồm giao diện React/Vite và backend FastAPI kết nối Gemini API.
+
+## Tính năng
+
+- Giao diện responsive, có gợi ý câu hỏi, trạng thái kết nối, thông báo lỗi và nút bắt đầu hội thoại mới.
+- Hiển thị Markdown và công thức LaTeX; lời giải tập trung vào đáp án, các bước làm và ví dụ.
+- Backend giữ khóa Gemini ở phía server và duy trì ngữ cảnh theo từng hội thoại.
+- Có thể tiếp tục dùng chatbot terminal cũ bằng `python main.py`.
+
+## Yêu cầu
+
+- Python 3.10 trở lên.
+- Node.js 20.19+ hoặc 22.12+.
+- Khóa Gemini API từ [Google AI Studio](https://aistudio.google.com/apikey).
+
+## Cài đặt
+
+Chạy tại thư mục gốc của dự án trong PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Cài frontend một lần:
+
+```powershell
+Set-Location .\frontend
+npm install
+Set-Location ..
+```
+
+## Cấu hình khóa API một lần
+
+1. Tại thư mục gốc dự án, sao chép `.env.example` và đặt tên bản sao là `.env`.
+2. Mở `.env`, thay `PASTE_YOUR_GEMINI_API_KEY_HERE` bằng khóa Gemini API của bạn. Không thêm dấu ngoặc kép:
+
+   ```dotenv
+   GEMINI_API_KEY=khóa_API_của_bạn
+   GEMINI_MODEL=gemini-3.5-flash-lite
+   ```
+
+`.env` nằm cạnh `README.md`. Ứng dụng tự đọc khóa từ file này mỗi khi khởi động, nên không cần dán khóa vào PowerShell mỗi lần. File `.env` đã được `.gitignore` loại trừ: không chia sẻ file này và không đưa nó lên GitHub. File `.env.example` chỉ là mẫu, không chứa khóa thật.
+
+## Chạy ứng dụng ở chế độ phát triển
+
+**Cửa sổ PowerShell thứ nhất — backend**, tại thư mục gốc:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.api:app --reload --host 127.0.0.1 --port 8000
+```
+
+Backend API có thể kiểm tra tại:
+
+- Health check: <http://127.0.0.1:8000/api/health>
+- Tài liệu API: <http://127.0.0.1:8000/docs>
+
+**Cửa sổ PowerShell thứ hai — frontend**, tại thư mục gốc:
+
+```powershell
+Set-Location .\frontend
+npm run dev
+```
+
+Mở địa chỉ Vite in ra trong terminal, thường là <http://localhost:5173>.
+
+Frontend chuyển tiếp các đường dẫn `/api` đến backend cổng `8000`. Vì vậy cần chạy cả backend và frontend cùng lúc.
+
+## Build frontend
+
+```powershell
+Set-Location .\frontend
+npm run build
+```
+
+Để xem bản build cục bộ, giữ backend đang chạy rồi thực hiện:
+
+```powershell
+npm run preview
+```
+
+## Điều chỉnh model
+
+Backend mặc định dùng `gemini-3.5-flash-lite`. Có thể chọn model khác mà tài khoản Gemini API của bạn hỗ trợ bằng biến môi trường `GEMINI_MODEL` trước khi khởi chạy backend.
+
+## Lỗi thường gặp
+
+- **Cần cấu hình API**: kiểm tra `.env` nằm cạnh `README.md`, có dòng `GEMINI_API_KEY=...`, rồi khởi động lại backend.
+- **Backend chưa kết nối**: kiểm tra backend có chạy ở cổng `8000` không.
+- **Lỗi model, hạn mức hoặc xác thực**: kiểm tra model khả dụng, trạng thái khóa và quota trong Google AI Studio.
+- **Lệnh `Activate.ps1` bị chặn**: dùng `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` và `.\.venv\Scripts\python.exe -m uvicorn backend.api:app --reload --host 127.0.0.1 --port 8000`.
+
+## Kiểm thử backend
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
