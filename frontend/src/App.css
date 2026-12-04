@@ -740,6 +740,22 @@
   margin-bottom: 0;
 }
 
+.verification-badge {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  padding: 4px 8px;
+  color: #347b50;
+  border: 1px solid #d6eddd;
+  border-radius: 999px;
+  background: #f0faf3;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
 .message-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1220,10 +1236,6 @@ kbd {
   color: #aaa8b2;
   font-size: 9px;
   text-align: center;
-}
-
-.disclaimer svg {
-  color: #a49ad8;
 }
 
 .model-label {

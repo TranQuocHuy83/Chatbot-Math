@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -9,25 +10,30 @@ from fastapi.testclient import TestClient
 
 from backend.api import create_app
 from backend.config import load_project_env
+from backend.math_tools import MATH_TOOL_DEFINITIONS
 from backend.prompts import (
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
+    MATH_TOOL_INSTRUCTION,
     SYSTEM_INSTRUCTION,
 )
 
 
 class FakeInteractions:
-    def __init__(self) -> None:
+    def __init__(self, responses=None) -> None:
         self.calls = []
+        self.responses = responses or [
+            SimpleNamespace(id="interaction-1", output_text="Đáp án mẫu.")
+        ]
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
-        return SimpleNamespace(id="interaction-1", output_text="Đáp án mẫu.")
+        return self.responses.pop(0)
 
 
 class FakeClient:
-    def __init__(self) -> None:
-        self.interactions = FakeInteractions()
+    def __init__(self, responses=None) -> None:
+        self.interactions = FakeInteractions(responses)
 
     def close(self) -> None:
         pass
@@ -72,7 +78,11 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(),
-            {"answer": "Đáp án mẫu.", "conversation_id": "interaction-1"},
+            {
+                "answer": "Đáp án mẫu.",
+                "conversation_id": "interaction-1",
+                "verified": False,
+            },
         )
         self.assertEqual(
             fake_client.interactions.calls[0]["previous_interaction_id"],
@@ -84,7 +94,11 @@ class ChatApiTests(unittest.TestCase):
         )
         self.assertEqual(
             fake_client.interactions.calls[0]["system_instruction"],
-            SYSTEM_INSTRUCTION,
+            SYSTEM_INSTRUCTION + MATH_TOOL_INSTRUCTION,
+        )
+        self.assertEqual(
+            fake_client.interactions.calls[0]["tools"],
+            MATH_TOOL_DEFINITIONS,
         )
 
     def test_chat_uses_hint_instruction_when_hint_mode_is_selected(self) -> None:
@@ -102,7 +116,7 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             fake_client.interactions.calls[0]["system_instruction"],
-            HINT_SYSTEM_INSTRUCTION,
+            HINT_SYSTEM_INSTRUCTION + MATH_TOOL_INSTRUCTION,
         )
 
     def test_chat_forwards_image_and_requests_confirmation_before_solving(self) -> None:
@@ -140,6 +154,95 @@ class ChatApiTests(unittest.TestCase):
             fake_client.interactions.calls[0]["system_instruction"],
             IMAGE_READING_SYSTEM_INSTRUCTION,
         )
+        self.assertNotIn("tools", fake_client.interactions.calls[0])
+
+    def test_chat_executes_sympy_tool_and_returns_verified_status(self) -> None:
+        function_call = SimpleNamespace(
+            type="function_call",
+            id="call-evaluate",
+            name="evaluate",
+            arguments={"expression": "2 + 2", "values": {}},
+        )
+        fake_client = FakeClient(
+            [
+                SimpleNamespace(
+                    id="tool-interaction",
+                    steps=[function_call],
+                    output_text=None,
+                ),
+                SimpleNamespace(
+                    id="final-interaction",
+                    steps=[],
+                    output_text="Kết quả là 4.",
+                ),
+            ]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/chat",
+                    json={"message": "Tính 2 + 2"},
+                )
+
+        self.assertEqual(
+            response.json(),
+            {
+                "answer": "Kết quả là 4.",
+                "conversation_id": "final-interaction",
+                "verified": True,
+            },
+        )
+        tool_result_call = fake_client.interactions.calls[1]
+        self.assertEqual(
+            tool_result_call["previous_interaction_id"],
+            "tool-interaction",
+        )
+        self.assertEqual(
+            tool_result_call["tools"],
+            MATH_TOOL_DEFINITIONS,
+        )
+        result = json.loads(
+            tool_result_call["input"][0]["result"][0]["text"]
+        )
+        self.assertEqual(result["result"], "4")
+
+    def test_chat_does_not_mark_failed_sympy_call_verified(self) -> None:
+        function_call = SimpleNamespace(
+            type="function_call",
+            id="call-invalid",
+            name="simplify",
+            arguments={"expression": "__import__('os')"},
+        )
+        fake_client = FakeClient(
+            [
+                SimpleNamespace(
+                    id="tool-interaction",
+                    steps=[function_call],
+                    output_text=None,
+                ),
+                SimpleNamespace(
+                    id="final-interaction",
+                    steps=[],
+                    output_text="Không thể kiểm chứng biểu thức này.",
+                ),
+            ]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/chat",
+                    json={"message": "Rút gọn biểu thức"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["verified"])
+        self.assertTrue(fake_client.interactions.calls[1]["input"][0]["is_error"])
 
     def test_chat_rejects_invalid_image_base64(self) -> None:
         with patch.dict(os.environ, {}, clear=False):

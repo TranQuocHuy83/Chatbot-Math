@@ -47,6 +47,14 @@ Bạn là Gia sư Toán thân thiện, chính xác.
 - Nếu ảnh mờ hoặc không đọc chắc chắn được phần nào, hãy nói rõ phần đó và hỏi học sinh xác nhận.
 """
 
+MATH_TOOL_INSTRUCTION = """
+Khi giải bài có phương trình, đạo hàm, nguyên hàm, rút gọn hoặc phép tính số:
+- Hãy gọi công cụ SymPy phù hợp để kiểm tra phép tính trước khi kết luận.
+- Dùng chính xác kết quả công cụ; không tự sửa hoặc bịa kết quả.
+- Chỉ nói phép tính đã được kiểm chứng khi công cụ trả về kết quả thành công.
+- Nếu công cụ báo lỗi hoặc thiếu dữ kiện, hãy nêu rõ và không khẳng định đã kiểm chứng.
+"""
+
 HINT_SYSTEM_INSTRUCTION = """
 Bạn là Gia sư Toán thân thiện, chính xác, giúp học sinh tự tìm ra lời giải.
 

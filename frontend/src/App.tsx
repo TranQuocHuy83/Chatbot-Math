@@ -8,6 +8,7 @@ import type {
 import {
   ArrowUp,
   Atom,
+  BadgeCheck,
   BookOpen,
   Camera,
   Calculator,
@@ -32,6 +33,7 @@ type Message = {
   content: string
   createdAt: string
   image?: string
+  verified?: boolean
 }
 
 type ImageAttachment = {
@@ -66,6 +68,7 @@ const EMPTY_MESSAGES: Message[] = []
 type ChatResponse = {
   answer: string
   conversation_id: string
+  verified: boolean
 }
 
 const topics: Topic[] = [
@@ -131,7 +134,8 @@ function isMessage(value: unknown): value is Message {
     typeof value.content === 'string' &&
     'createdAt' in value &&
     typeof value.createdAt === 'string' &&
-    !Number.isNaN(Date.parse(value.createdAt))
+    !Number.isNaN(Date.parse(value.createdAt)) &&
+    (!('verified' in value) || typeof value.verified === 'boolean')
   )
 }
 
@@ -316,14 +320,13 @@ function App() {
         JSON.stringify(
           updated.map((conversation) => ({
             ...conversation,
-            messages: conversation.messages.map(
-              ({ id, role, content, createdAt }) => ({
-                id,
-                role,
-                content,
-                createdAt,
-              }),
-            ),
+            messages: conversation.messages.map((message) => ({
+              id: message.id,
+              role: message.role,
+              content: message.content,
+              createdAt: message.createdAt,
+              ...(message.verified ? { verified: true } : {}),
+            })),
           })),
         ),
       )
@@ -459,7 +462,9 @@ function App() {
         !('answer' in payload) ||
         typeof payload.answer !== 'string' ||
         !('conversation_id' in payload) ||
-        typeof payload.conversation_id !== 'string'
+        typeof payload.conversation_id !== 'string' ||
+        !('verified' in payload) ||
+        typeof payload.verified !== 'boolean'
       ) {
         throw new Error('Dữ liệu trả về từ máy chủ không hợp lệ.')
       }
@@ -470,6 +475,7 @@ function App() {
         role: 'assistant',
         content: result.answer,
         createdAt: new Date().toISOString(),
+        verified: result.verified,
       }
       updateConversations((current) =>
         current.map((conversation) =>
@@ -807,15 +813,26 @@ function App() {
                       className={`message-content ${message.role === 'user' ? 'user-content' : 'assistant-content'}`}
                     >
                       {message.role === 'assistant' ? (
-                        <Suspense
-                          fallback={
-                            <span className="markdown-loading">
-                              Đang hiển thị lời giải...
-                            </span>
-                          }
-                        >
-                          <MarkdownMessage content={message.content} />
-                        </Suspense>
+                        <>
+                          <Suspense
+                            fallback={
+                              <span className="markdown-loading">
+                                Đang hiển thị lời giải...
+                              </span>
+                            }
+                          >
+                            <MarkdownMessage content={message.content} />
+                          </Suspense>
+                          {message.verified && (
+                            <div
+                              className="verification-badge"
+                              aria-label="Đã kiểm chứng bằng SymPy"
+                            >
+                              <BadgeCheck size={14} />
+                              <span>Đã kiểm chứng bằng SymPy</span>
+                            </div>
+                          )}
+                        </>
                       ) : (
                         <>
                           {message.image && (
@@ -1015,11 +1032,11 @@ function App() {
                 </button>
               </div>
             </form>
-            <p className="disclaimer">
-              <Sparkles size={12} />
-              Gia sư AI có thể nhầm — hãy kiểm tra lại kết quả quan trọng.
-              {model && <span className="model-label"> · {model}</span>}
-            </p>
+            {model && (
+              <p className="disclaimer">
+                <span className="model-label">{model}</span>
+              </p>
+            )}
           </div>
         </footer>
       </main>
