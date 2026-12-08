@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Paperclip,
   Plus,
+  Printer,
   Shapes,
   ShieldCheck,
   Sparkles,
@@ -1346,6 +1347,30 @@ function App() {
     offline: 'Backend chưa kết nối',
   }[health]
 
+  const printContent = (messageId?: string) => {
+    document.body.dataset.printMode = messageId ? 'answer' : 'conversation'
+    let selectedMessage: HTMLElement | undefined
+    if (messageId) {
+      selectedMessage = Array.from(
+        document.querySelectorAll<HTMLElement>('.message-row'),
+      ).find((element) => element.dataset.messageId === messageId)
+      selectedMessage?.setAttribute('data-print-selected', 'true')
+    }
+
+    const cleanup = () => {
+      delete document.body.dataset.printMode
+      selectedMessage?.removeAttribute('data-print-selected')
+      window.removeEventListener('afterprint', cleanup)
+    }
+
+    window.addEventListener('afterprint', cleanup, { once: true })
+    try {
+      window.print()
+    } finally {
+      cleanup()
+    }
+  }
+
   return (
     <div className="app-shell">
       {sidebarOpen && (
@@ -1461,6 +1486,17 @@ function App() {
               <span className="status-dot" />
               <span>{statusLabel}</span>
             </div>
+            {messages.length > 0 && (
+              <button
+                className="top-export-button"
+                type="button"
+                onClick={() => printContent()}
+                title="Xuất cuộc trò chuyện thành PDF"
+              >
+                <Printer size={15} />
+                <span>Xuất PDF</span>
+              </button>
+            )}
             <button
               className="top-new-chat"
               onClick={startNewChat}
@@ -1644,6 +1680,7 @@ function App() {
                   <article
                     className={`message-row message-${message.role}`}
                     key={message.id}
+                    data-message-id={message.id}
                   >
                     <div
                       className={`avatar message-avatar ${message.role === 'assistant' ? 'avatar-tutor' : 'avatar-user'}`}
@@ -1706,6 +1743,19 @@ function App() {
                           </>
                         )}
                       </div>
+                      {message.role === 'assistant' && (
+                        <div className="message-export-actions">
+                          <button
+                            className="message-export-button"
+                            type="button"
+                            onClick={() => printContent(message.id)}
+                            title="Xuất lời giải này thành PDF"
+                          >
+                            <Printer size={13} />
+                            <span>Xuất lời giải PDF</span>
+                          </button>
+                        </div>
+                      )}
                       {message.role === 'assistant' &&
                         previousUserMessage &&
                         !previousUserMessage.image && (

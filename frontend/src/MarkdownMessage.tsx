@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useRef } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
@@ -11,6 +11,80 @@ type MarkdownMessageProps = {
 }
 
 const InteractiveVisualization = lazy(() => import('./InteractiveVisualization'))
+
+function CopyableMarkdown({ content }: MarkdownMessageProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    const controls: HTMLButtonElement[] = []
+    const formulas = container.querySelectorAll<HTMLElement>('.katex')
+    for (const formula of formulas) {
+      const source = formula.querySelector(
+        'annotation[encoding="application/x-tex"]',
+      )?.textContent
+      if (!source) continue
+
+      const displayFormula = formula.closest<HTMLElement>('.katex-display')
+      const anchor = displayFormula ?? formula
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'math-copy-button'
+      button.textContent = 'Chép'
+      button.setAttribute('aria-label', 'Sao chép công thức LaTeX')
+      button.title = 'Sao chép công thức LaTeX'
+      button.addEventListener('click', () => {
+        void (async () => {
+          try {
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(source)
+            } else {
+              const textarea = document.createElement('textarea')
+              textarea.value = source
+              textarea.setAttribute('readonly', '')
+              textarea.style.position = 'fixed'
+              textarea.style.opacity = '0'
+              document.body.append(textarea)
+              try {
+                textarea.select()
+                const copied = document.execCommand('copy')
+                if (!copied) throw new Error('Clipboard copy was rejected.')
+              } finally {
+                textarea.remove()
+              }
+            }
+            button.textContent = 'Đã chép'
+            window.setTimeout(() => {
+              button.textContent = 'Chép'
+            }, 1500)
+          } catch {
+            button.textContent = 'Lỗi chép'
+            window.setTimeout(() => {
+              button.textContent = 'Chép'
+            }, 2000)
+          }
+        })()
+      })
+      anchor.insertAdjacentElement('afterend', button)
+      controls.push(button)
+    }
+
+    return () => controls.forEach((button) => button.remove())
+  }, [content])
+
+  return (
+    <div ref={containerRef} className="markdown-copy-container">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  )
+}
 
 type MessagePart =
   | { type: 'markdown'; content: string }
@@ -72,14 +146,7 @@ function MarkdownMessage({ content }: MarkdownMessageProps) {
   const normalizedContent = normalizeCalculationLayout(normalizeVectorLatex(content))
   const parts = splitMessage(normalizedContent)
   if (!parts) {
-    return (
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
-      >
-        {normalizedContent}
-      </ReactMarkdown>
-    )
+    return <CopyableMarkdown content={normalizedContent} />
   }
 
   return (
@@ -87,12 +154,7 @@ function MarkdownMessage({ content }: MarkdownMessageProps) {
       {parts.map((part, index) => (
         <Fragment key={index}>
           {part.type === 'markdown' ? (
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm, remarkMath]}
-              rehypePlugins={[rehypeKatex]}
-            >
-              {part.content}
-            </ReactMarkdown>
+            <CopyableMarkdown content={part.content} />
           ) : (
             <Suspense
               fallback={

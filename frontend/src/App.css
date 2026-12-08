@@ -388,6 +388,40 @@
   background: var(--ctu-blue-soft);
 }
 
+.top-export-button,
+.message-export-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ctu-blue);
+  border: 1px solid #dbeaf8;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.top-export-button {
+  height: 34px;
+  padding: 0 10px;
+}
+
+.message-export-button {
+  padding: 5px 8px;
+  color: #777486;
+  border-color: #ebe9f2;
+  font-size: 9px;
+}
+
+.top-export-button:hover,
+.message-export-button:hover {
+  border-color: var(--ctu-blue-border);
+  background: var(--ctu-blue-soft);
+}
+
 .chat-area {
   display: flex;
   min-height: 0;
@@ -1204,6 +1238,26 @@
   padding: 6px 0;
 }
 
+.math-copy-button {
+  margin: 0 0 0 6px;
+  padding: 3px 6px;
+  color: #777486;
+  border: 1px solid #e5e2ef;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 8px;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.math-copy-button:hover {
+  color: var(--ctu-blue);
+  border-color: var(--ctu-blue-border);
+  background: var(--ctu-blue-soft);
+}
+
 .visualization-shell {
   margin: 14px 0 18px;
   overflow: hidden;
@@ -1739,6 +1793,11 @@ kbd {
     padding: 0 8px;
   }
 
+  .top-export-button {
+    height: 32px;
+    padding: 0 8px;
+  }
+
   .welcome-screen {
     width: min(100% - 34px, 580px);
     padding-top: 28px;
@@ -1786,6 +1845,16 @@ kbd {
 
   .top-new-chat span {
     display: none;
+  }
+
+  .top-export-button span {
+    display: none;
+  }
+
+  .top-export-button {
+    width: 32px;
+    justify-content: center;
+    padding: 0;
   }
 
   .welcome-screen {
@@ -1849,5 +1918,90 @@ kbd {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  body,
+  #root,
+  .app-shell,
+  .main-panel,
+  .chat-area,
+  .conversation {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    color: #222;
+    background: #fff;
+  }
+
+  .app-shell,
+  .main-panel {
+    display: block;
+  }
+
+  .sidebar,
+  .topbar,
+  .composer-wrap,
+  .message-export-actions,
+  .top-export-button,
+  .message-actions,
+  .practice-offer,
+  .math-copy-button {
+    display: none !important;
+  }
+
+  .chat-area {
+    display: block;
+    padding: 0;
+  }
+
+  .conversation {
+    max-width: none;
+    padding: 0;
+  }
+
+  body[data-print-mode='answer'] .message-row {
+    display: none !important;
+  }
+
+  body[data-print-mode='answer'] .message-row[data-print-selected='true'] {
+    display: flex !important;
+  }
+
+  body[data-print-mode='answer'] .practice-card {
+    display: none !important;
+  }
+
+  .message-row {
+    break-inside: avoid;
+    color: #222;
+  }
+
+  .message-content {
+    color: #222;
+    font-size: 11pt;
+  }
+
+  .user-content {
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .assistant-content h1,
+  .assistant-content h2,
+  .assistant-content h3,
+  .assistant-content strong {
+    color: #111;
+  }
+
+  .assistant-content .katex-display {
+    overflow: visible;
   }
 }
