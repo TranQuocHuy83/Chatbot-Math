@@ -23,6 +23,43 @@
     var(--ctu-navy);
 }
 
+.sidebar-resize-handle {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resize-handle::after {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  content: '';
+  transition: background 150ms ease;
+}
+
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle:focus-visible::after {
+  background: rgba(112, 189, 240, 0.8);
+}
+
+.sidebar-resize-handle:focus-visible {
+  outline: 0;
+}
+
+.app-shell.sidebar-resizing,
+.app-shell.sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -173,6 +210,40 @@
   scrollbar-width: thin;
 }
 
+.history-search {
+  display: flex;
+  height: 34px;
+  align-items: center;
+  gap: 7px;
+  margin: 8px 0 9px;
+  padding: 0 9px;
+  color: #858aa5;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.history-search:focus-within {
+  border-color: rgba(112, 189, 240, 0.55);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.history-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  color: #eef4ff;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+}
+
+.history-search input::placeholder {
+  color: #858aa5;
+}
+
 .sidebar-history::-webkit-scrollbar,
 .chat-area::-webkit-scrollbar {
   width: 5px;
@@ -195,11 +266,23 @@
   width: 100%;
   min-width: 0;
   align-items: center;
-  gap: 9px;
-  padding: 9px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  transition: background 150ms ease;
+}
+
+.history-item-open {
+  display: flex;
+  min-width: 0;
+  height: 30px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0 5px;
   color: #adb1c7;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   cursor: pointer;
   font: inherit;
@@ -208,12 +291,14 @@
   transition: color 150ms ease, background 150ms ease;
 }
 
-.history-item > svg {
+.history-item-open > svg {
   flex: 0 0 auto;
   color: #70bdf0;
 }
 
-.history-item > span {
+.history-item-open > span {
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -221,21 +306,94 @@
 
 .history-item:hover,
 .history-item-active {
-  color: #fff;
   background: rgba(255, 255, 255, 0.08);
 }
 
-.history-item:hover > svg,
-.history-item-active > svg {
+.history-item-open:hover:not(:disabled),
+.history-item-active .history-item-open {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.history-item-open:hover > svg,
+.history-item-active .history-item-open > svg,
+.history-pinned-icon {
   color: #8fdaf7;
 }
 
-.history-item:disabled {
+.history-item-open:disabled {
   cursor: default;
   opacity: 0.65;
 }
 
+.history-item-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+  opacity: 0.72;
+  transition: opacity 150ms ease;
+}
+
+.history-item:hover .history-item-actions,
+.history-item:focus-within .history-item-actions {
+  opacity: 1;
+}
+
+.history-item-actions button,
+.history-rename-form button {
+  display: grid;
+  width: 22px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  color: #9da3bd;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.history-item-actions button:hover,
+.history-rename-form button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.history-item-actions .history-action-active {
+  color: #8fdaf7;
+}
+
+.history-item-actions .history-delete-button:hover {
+  color: #ffc0b2;
+  background: rgba(226, 141, 117, 0.14);
+}
+
+.history-rename-form {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.history-rename-form input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  color: #fff;
+  border: 1px solid rgba(112, 189, 240, 0.55);
+  border-radius: 5px;
+  outline: 0;
+  background: rgba(255, 255, 255, 0.08);
+  font: inherit;
+  font-size: 10px;
+}
+
 .history-empty {
+  margin: 0;
   padding: 0 9px;
   color: #858aa5;
   font-size: 10px;
@@ -1713,11 +1871,15 @@ kbd {
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
-    width: 280px;
-    min-width: 0;
+    width: min(280px, 85vw) !important;
+    min-width: 0 !important;
     transform: translateX(-101%);
     transition: transform 220ms ease;
     box-shadow: 12px 0 40px rgba(16, 36, 59, 0.18);
+  }
+
+  .sidebar-resize-handle {
+    display: none;
   }
 
   .sidebar-open {

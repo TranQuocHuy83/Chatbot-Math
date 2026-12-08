@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type {
   ChangeEvent,
   ClipboardEvent,
   FormEvent,
   KeyboardEvent,
+  PointerEvent as ReactPointerEvent,
 } from 'react'
 import {
   ArrowUp,
@@ -12,15 +14,20 @@ import {
   BookOpen,
   Camera,
   Calculator,
+  Check,
   CircleAlert,
   Menu,
   MessageCircle,
   Paperclip,
+  Pencil,
+  Pin,
   Plus,
   Printer,
+  Search,
   Shapes,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Mic,
   X,
 } from 'lucide-react'
@@ -72,6 +79,8 @@ type ImageAttachment = {
 type Conversation = {
   id: string
   title: string
+  pinned?: boolean
+  titleCustomized?: boolean
   messages: Message[]
   conversationId: string | null
   updatedAt: string
@@ -91,6 +100,8 @@ type ChatMode = 'full' | 'hint'
 const HISTORY_STORAGE_KEY = 'mathmate.conversations.v1'
 const MODE_STORAGE_KEY = 'mathmate.chat-mode.v1'
 const EMPTY_MESSAGES: Message[] = []
+const MIN_SIDEBAR_WIDTH = 220
+const MAX_SIDEBAR_WIDTH = 460
 
 type ChatResponse = {
   answer: string
@@ -285,6 +296,9 @@ function isConversation(value: unknown): value is Conversation {
     typeof value.id === 'string' &&
     'title' in value &&
     typeof value.title === 'string' &&
+    (!('pinned' in value) || typeof value.pinned === 'boolean') &&
+    (!('titleCustomized' in value) ||
+      typeof value.titleCustomized === 'boolean') &&
     'messages' in value &&
     Array.isArray(value.messages) &&
     value.messages.every(isMessage) &&
@@ -322,8 +336,7 @@ function loadConversations(): {
 }
 
 function getConversationTitle(message: string): string {
-  const title = message.replace(/\s+/g, ' ').trim()
-  return title.length > 48 ? `${title.slice(0, 48).trimEnd()}…` : title
+  return message.replace(/\s+/g, ' ').trim().split(' ').slice(0, 5).join(' ')
 }
 
 const suggestions: Topic[] = [...topics, quickReview]
@@ -338,6 +351,35 @@ function getErrorMessage(payload: unknown, status: number): string {
     return payload.detail
   }
   return `Yêu cầu chưa thành công (HTTP ${status}). Vui lòng thử lại.`
+}
+
+async function requestConversationTitle(firstMessage: string): Promise<string> {
+  const response = await fetch('/api/conversation-title', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ first_message: firstMessage }),
+  })
+
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    throw new Error('Backend trả về tiêu đề không hợp lệ.')
+  }
+  if (!response.ok) {
+    throw new Error(getErrorMessage(payload, response.status))
+  }
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    !('title' in payload) ||
+    typeof payload.title !== 'string' ||
+    !payload.title.trim() ||
+    payload.title.trim().split(/\s+/).length > 8
+  ) {
+    throw new Error('Tiêu đề do Gemini tạo không hợp lệ (tối đa 8 từ).')
+  }
+  return payload.title.trim()
 }
 
 async function compressImage(file: File): Promise<ImageAttachment> {
@@ -682,19 +724,43 @@ function App() {
   const [error, setError] = useState<string | null>(historyLoad.error)
   const [health, setHealth] = useState<HealthStatus>('checking')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarWidth, setSidebarWidth] = useState(260)
+  const [sidebarResizing, setSidebarResizing] = useState(false)
   const [model, setModel] = useState('')
+  const [printTitle, setPrintTitle] = useState('Lời giải Toán')
+  const [printDate, setPrintDate] = useState('')
+  const [historySearch, setHistorySearch] = useState('')
+  const [editingConversationId, setEditingConversationId] = useState<string | null>(
+    null,
+  )
+  const [titleDraft, setTitleDraft] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
-  const printTitleRef = useRef<HTMLHeadingElement>(null)
-  const printDateRef = useRef<HTMLParagraphElement>(null)
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId,
   )
   const messages = activeConversation?.messages ?? EMPTY_MESSAGES
   const selectedTopic = suggestions.find((topic) => topic.title === activeTopic)
+  const searchNeedle = historySearch.trim().toLocaleLowerCase('vi')
+  const visibleConversations = conversations
+    .filter((conversation) => {
+      if (!searchNeedle) return true
+      const searchableContent = [
+        conversation.title,
+        ...conversation.messages.map((message) => message.content),
+      ]
+        .join(' ')
+        .toLocaleLowerCase('vi')
+      return searchableContent.includes(searchNeedle)
+    })
+    .sort(
+      (first, second) =>
+        Number(Boolean(second.pinned)) - Number(Boolean(first.pinned)) ||
+        Date.parse(second.updatedAt) - Date.parse(first.updatedAt),
+    )
 
   useEffect(() => {
     try {
@@ -792,6 +858,40 @@ function App() {
     return () => window.clearInterval(timer)
   }, [examSession?.submitted, Boolean(examSession)])
 
+  const updateSidebarWidth = (width: number) => {
+    setSidebarWidth(
+      Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)),
+    )
+  }
+
+  const handleSidebarResizePointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (window.matchMedia('(max-width: 760px)').matches) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setSidebarResizing(true)
+  }
+
+  const handleSidebarResizePointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      updateSidebarWidth(event.clientX)
+    }
+  }
+
+  const handleSidebarResizeKeyDown = (
+    event: KeyboardEvent<HTMLDivElement>,
+  ) => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      updateSidebarWidth(
+        sidebarWidth + (event.key === 'ArrowRight' ? 16 : -16),
+      )
+    }
+  }
+
   const startNewChat = () => {
     recognitionRef.current?.stop()
     setListening(false)
@@ -811,6 +911,30 @@ function App() {
     setImage(null)
     setError(null)
     setSidebarOpen(false)
+  }
+
+  const generateConversationTitle = (
+    conversationId: string,
+    firstMessage: string,
+  ) => {
+    void requestConversationTitle(firstMessage)
+      .then((title) => {
+        updateConversations((current) =>
+          current.map((conversation) =>
+            conversation.id === conversationId &&
+            !conversation.titleCustomized
+              ? { ...conversation, title }
+              : conversation,
+          ),
+        )
+      })
+      .catch((caught) => {
+        setError(
+          caught instanceof Error
+            ? `Không tạo được tiêu đề tự động: ${caught.message} Bạn vẫn có thể đổi tên thủ công.`
+            : 'Không tạo được tiêu đề tự động. Bạn vẫn có thể đổi tên thủ công.',
+        )
+      })
   }
 
   const sendMessage = async (rawMessage = input, attachment = image) => {
@@ -834,6 +958,7 @@ function App() {
 
     setError(null)
     const updatedConversation: Conversation = {
+      ...(activeConversation ?? {}),
       id: localConversationId,
       title: activeConversation?.title ?? getConversationTitle(displayMessage),
       messages: [...messages, userMessage],
@@ -945,6 +1070,9 @@ function App() {
               : conversation,
           ),
         )
+        if (isNewConversation) {
+          generateConversationTitle(localConversationId, displayMessage)
+        }
         return
       }
 
@@ -996,6 +1124,9 @@ function App() {
             : conversation,
         ),
       )
+      if (isNewConversation) {
+        generateConversationTitle(localConversationId, displayMessage)
+      }
     } catch (caught) {
       setStreamingContent('')
       updateConversations((current) =>
@@ -1195,6 +1326,60 @@ function App() {
     setSidebarOpen(false)
   }
 
+  const startRenamingConversation = (conversation: Conversation) => {
+    setEditingConversationId(conversation.id)
+    setTitleDraft(conversation.title)
+  }
+
+  const saveConversationTitle = (
+    event: FormEvent<HTMLFormElement>,
+    conversationId: string,
+  ) => {
+    event.preventDefault()
+    const title = titleDraft.trim()
+    if (!title) {
+      setError('Tên cuộc trò chuyện không được để trống.')
+      return
+    }
+
+    updateConversations((current) =>
+      current.map((conversation) =>
+        conversation.id === conversationId
+          ? { ...conversation, title, titleCustomized: true }
+          : conversation,
+      ),
+    )
+    setEditingConversationId(null)
+    setTitleDraft('')
+    setError(null)
+  }
+
+  const toggleConversationPin = (conversationId: string) => {
+    updateConversations((current) =>
+      current.map((conversation) =>
+        conversation.id === conversationId
+          ? { ...conversation, pinned: !conversation.pinned }
+          : conversation,
+      ),
+    )
+  }
+
+  const deleteConversation = (conversation: Conversation) => {
+    if (!window.confirm(`Xóa cuộc trò chuyện "${conversation.title}"?`)) return
+
+    updateConversations((current) =>
+      current.filter((item) => item.id !== conversation.id),
+    )
+    if (activeConversationId === conversation.id) {
+      setActiveConversationId(null)
+      setActiveTopic(null)
+    }
+    if (editingConversationId === conversation.id) {
+      setEditingConversationId(null)
+      setTitleDraft('')
+    }
+  }
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     void sendMessage()
@@ -1351,23 +1536,24 @@ function App() {
 
   const printContent = (messageId?: string) => {
     document.body.dataset.printMode = messageId ? 'answer' : 'conversation'
-    if (printTitleRef.current) {
-      printTitleRef.current.textContent = messageId
-        ? 'Lời giải Toán'
-        : `Cuộc trò chuyện: ${activeConversation?.title ?? 'Gia sư Toán'}`
-    }
-    if (printDateRef.current) {
-      printDateRef.current.textContent = `Ngày xuất: ${new Date().toLocaleString(
-        'vi-VN',
-        {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        },
-      )}`
-    }
+    flushSync(() => {
+      setPrintTitle(
+        activeConversation?.title ??
+          (messageId ? 'Lời giải Toán' : 'Gia sư Toán'),
+      )
+      setPrintDate(
+        `Ngày xuất: ${new Date().toLocaleString(
+          'vi-VN',
+          {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          },
+        )}`,
+      )
+    })
     let selectedMessage: HTMLElement | undefined
     if (messageId) {
       selectedMessage = Array.from(
@@ -1391,7 +1577,9 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div
+      className={`app-shell ${sidebarResizing ? 'sidebar-resizing' : ''}`}
+    >
       {sidebarOpen && (
         <button
           className="sidebar-backdrop"
@@ -1400,7 +1588,10 @@ function App() {
         />
       )}
 
-      <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+      <aside
+        className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}
+        style={{ width: sidebarWidth, minWidth: sidebarWidth }}
+      >
         <div className="brand">
           <div className="brand-mark">
             <img src="/logo-toi-yeu-toan.png" alt="Logo Tôi yêu Toán học" />
@@ -1446,30 +1637,130 @@ function App() {
 
         <div className="sidebar-history">
           <p className="section-label">LỊCH SỬ HỘI THOẠI</p>
+          <label className="history-search">
+            <Search size={14} aria-hidden="true" />
+            <input
+              type="search"
+              value={historySearch}
+              onChange={(event) => setHistorySearch(event.target.value)}
+              placeholder="Tìm hội thoại..."
+              aria-label="Tìm kiếm lịch sử hội thoại"
+            />
+          </label>
           {conversations.length === 0 ? (
             <p className="history-empty">Các cuộc trò chuyện sẽ hiện ở đây.</p>
+          ) : visibleConversations.length === 0 ? (
+            <p className="history-empty">Không tìm thấy hội thoại khớp.</p>
           ) : (
             <div className="history-list">
-              {[...conversations]
-                .sort(
-                  (first, second) =>
-                    Date.parse(second.updatedAt) - Date.parse(first.updatedAt),
-                )
-                .map((conversation) => (
-                  <button
-                    className={`history-item ${activeConversationId === conversation.id ? 'history-item-active' : ''}`}
-                    key={conversation.id}
-                    onClick={() => openConversation(conversation)}
-                    disabled={loading}
-                    aria-current={
-                      activeConversationId === conversation.id ? 'page' : undefined
-                    }
-                    title={conversation.title}
-                  >
-                    <MessageCircle size={15} />
-                    <span>{conversation.title}</span>
-                  </button>
-                ))}
+              {visibleConversations.map((conversation) => (
+                <div
+                  className={`history-item ${activeConversationId === conversation.id ? 'history-item-active' : ''}`}
+                  key={conversation.id}
+                >
+                  {editingConversationId === conversation.id ? (
+                    <form
+                      className="history-rename-form"
+                      onSubmit={(event) =>
+                        saveConversationTitle(event, conversation.id)
+                      }
+                    >
+                      <input
+                        autoFocus
+                        type="text"
+                        value={titleDraft}
+                        maxLength={80}
+                        aria-label="Tên cuộc trò chuyện mới"
+                        onChange={(event) => setTitleDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            setEditingConversationId(null)
+                            setTitleDraft('')
+                          }
+                        }}
+                      />
+                      <button type="submit" aria-label="Lưu tên">
+                        <Check size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Hủy đổi tên"
+                        onClick={() => {
+                          setEditingConversationId(null)
+                          setTitleDraft('')
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <button
+                        className="history-item-open"
+                        type="button"
+                        onClick={() => openConversation(conversation)}
+                        disabled={loading}
+                        aria-current={
+                          activeConversationId === conversation.id
+                            ? 'page'
+                            : undefined
+                        }
+                        title={conversation.title}
+                      >
+                        <MessageCircle size={15} />
+                        <span>{conversation.title}</span>
+                        {conversation.pinned && (
+                          <Pin
+                            className="history-pinned-icon"
+                            size={12}
+                            aria-label="Đã ghim"
+                          />
+                        )}
+                      </button>
+                      <div className="history-item-actions">
+                        <button
+                          type="button"
+                          className={conversation.pinned ? 'history-action-active' : ''}
+                          aria-label={
+                            conversation.pinned
+                              ? 'Bỏ ghim cuộc trò chuyện'
+                              : 'Ghim cuộc trò chuyện'
+                          }
+                          title={
+                            conversation.pinned
+                              ? 'Bỏ ghim'
+                              : 'Ghim lên đầu'
+                          }
+                          onClick={() =>
+                            toggleConversationPin(conversation.id)
+                          }
+                        >
+                          <Pin size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Đổi tên cuộc trò chuyện"
+                          title="Đổi tên"
+                          onClick={() =>
+                            startRenamingConversation(conversation)
+                          }
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="history-delete-button"
+                          aria-label="Xóa cuộc trò chuyện"
+                          title="Xóa"
+                          onClick={() => deleteConversation(conversation)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -1482,6 +1773,22 @@ function App() {
           </div>
           <ShieldCheck size={17} className="privacy-icon" />
         </div>
+        <div
+          className="sidebar-resize-handle"
+          role="separator"
+          aria-label="Điều chỉnh độ rộng thanh bên"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_SIDEBAR_WIDTH}
+          aria-valuenow={sidebarWidth}
+          tabIndex={0}
+          onPointerDown={handleSidebarResizePointerDown}
+          onPointerMove={handleSidebarResizePointerMove}
+          onPointerUp={() => setSidebarResizing(false)}
+          onPointerCancel={() => setSidebarResizing(false)}
+          onLostPointerCapture={() => setSidebarResizing(false)}
+          onKeyDown={handleSidebarResizeKeyDown}
+        />
       </aside>
 
       <main className="main-panel">
@@ -1489,8 +1796,8 @@ function App() {
           <img src="/logo-toi-yeu-toan.png" alt="Logo Tôi yêu Toán học" />
           <div>
             <p className="print-brand-name">MATHMATE · GIA SƯ TOÁN</p>
-            <h1 ref={printTitleRef}>Lời giải Toán</h1>
-            <p ref={printDateRef} className="print-export-date" />
+            <h1>{printTitle}</h1>
+            <p className="print-export-date">{printDate}</p>
           </div>
         </div>
         <header className="topbar">

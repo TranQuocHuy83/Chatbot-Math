@@ -5,6 +5,7 @@
 ## Tính năng
 
 - Giao diện responsive, có gợi ý câu hỏi, trạng thái kết nối, thông báo lỗi và nút bắt đầu hội thoại mới.
+- Lịch sử hội thoại tự đặt tiêu đề theo chủ đề (tối đa 8 từ), đồng thời hỗ trợ tìm kiếm, đổi tên, ghim và xóa; lịch sử được lưu trong trình duyệt.
 - Hiển thị Markdown và công thức LaTeX; có thể xuất PDF cho một lời giải hoặc cả cuộc trò chuyện với tiêu đề, logo, ngày xuất và định dạng in riêng.
 - Lời giải tập trung vào đáp án, các bước làm và ví dụ.
 - Có thể chọn giải đầy đủ hoặc gợi ý từng bước; lựa chọn chế độ được lưu trên trình duyệt.

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.api import (
+    ConversationTitleResponse,
     PracticeSet,
     create_app,
     normalize_calculation_layout,
@@ -17,6 +18,7 @@ from backend.api import (
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS
 from backend.prompts import (
+    CONVERSATION_TITLE_SYSTEM_INSTRUCTION,
     EXAM_SYSTEM_INSTRUCTION,
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
@@ -339,6 +341,83 @@ class ChatApiTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 422)
+
+    def test_conversation_title_accepts_eight_words_with_structured_output(self) -> None:
+        fake_client = FakeClient(
+            model_responses=[
+                SimpleNamespace(
+                    parsed={
+                        "title": "Phân tích bài toán phương trình bậc hai"
+                    }
+                )
+            ]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/conversation-title",
+                    json={"first_message": "Hướng dẫn giải phương trình bậc hai."},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {"title": "Phân tích bài toán phương trình bậc hai"},
+        )
+        model_call = fake_client.models.calls[0]
+        self.assertIn(
+            "Hướng dẫn giải phương trình bậc hai.",
+            model_call["contents"],
+        )
+        self.assertEqual(
+            model_call["config"]["system_instruction"],
+            CONVERSATION_TITLE_SYSTEM_INSTRUCTION,
+        )
+        self.assertEqual(
+            model_call["config"]["response_json_schema"],
+            ConversationTitleResponse.model_json_schema(),
+        )
+
+    def test_conversation_title_rejects_more_than_eight_words(self) -> None:
+        fake_client = FakeClient(
+            model_responses=[
+                SimpleNamespace(
+                    parsed={"title": "Tóm tắt chủ đề cuộc trò chuyện này hôm"}
+                )
+            ]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/conversation-title",
+                    json={"first_message": "Giải bài này giúp em"},
+                )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("tối đa 8 từ", response.json()["detail"])
+
+    def test_conversation_title_rejects_blank_model_output(self) -> None:
+        fake_client = FakeClient(
+            model_responses=[SimpleNamespace(parsed={"title": "   "})]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/conversation-title",
+                    json={"first_message": "Giải bài này giúp em"},
+                )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("tiêu đề không hợp lệ", response.json()["detail"])
 
     def test_exam_generates_requested_number_of_questions(self) -> None:
         questions = [

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS, MathToolError, run_math_tool
 from backend.prompts import (
+    CONVERSATION_TITLE_SYSTEM_INSTRUCTION,
     EXAM_SYSTEM_INSTRUCTION,
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
@@ -70,6 +71,36 @@ class ChatResponse(BaseModel):
     answer: str
     conversation_id: str
     verified: bool = False
+
+
+class ConversationTitleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_message: str = Field(min_length=1, max_length=8000)
+
+    @field_validator("first_message")
+    @classmethod
+    def first_message_must_not_be_blank(cls, value: str) -> str:
+        message = value.strip()
+        if not message:
+            raise ValueError("Tin nhắn đầu tiên không được để trống.")
+        return message
+
+
+class ConversationTitleResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def title_must_be_at_most_eight_words(cls, value: str) -> str:
+        title = " ".join(value.split())
+        if not title:
+            raise ValueError("Tiêu đề không được để trống.")
+        if len(title.split()) > 8:
+            raise ValueError("Tiêu đề phải có tối đa 8 từ.")
+        return title
 
 
 class PracticeRequest(BaseModel):
@@ -362,6 +393,49 @@ def create_app() -> FastAPI:
             )
 
         return chat_response
+
+    @application.post(
+        "/api/conversation-title",
+        response_model=ConversationTitleResponse,
+    )
+    def create_conversation_title(
+        body: ConversationTitleRequest,
+        request: Request,
+    ) -> ConversationTitleResponse:
+        client = request.app.state.gemini_client
+        if client is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Backend chưa được cấu hình GEMINI_API_KEY.",
+            )
+
+        try:
+            response = client.models.generate_content(
+                model=request.app.state.model,
+                contents=f"Tin nhắn đầu tiên:\n{body.first_message}",
+                config={
+                    "response_mime_type": "application/json",
+                    "response_json_schema": (
+                        ConversationTitleResponse.model_json_schema()
+                    ),
+                    "system_instruction": CONVERSATION_TITLE_SYSTEM_INSTRUCTION,
+                },
+            )
+        except APIError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        if response.parsed is None:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini không trả về tiêu đề đúng cấu trúc.",
+            )
+        try:
+            return ConversationTitleResponse.model_validate(response.parsed)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini trả về tiêu đề không hợp lệ (tối đa 8 từ).",
+            ) from exc
 
     @application.post("/api/exam", response_model=ExamSet)
     def create_exam(body: ExamRequest, request: Request) -> ExamSet:
