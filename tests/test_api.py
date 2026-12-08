@@ -8,13 +8,14 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.api import create_app
+from backend.api import PracticeSet, create_app
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS
 from backend.prompts import (
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
     MATH_TOOL_INSTRUCTION,
+    PRACTICE_SYSTEM_INSTRUCTION,
     SYSTEM_INSTRUCTION,
 )
 
@@ -31,9 +32,20 @@ class FakeInteractions:
         return self.responses.pop(0)
 
 
-class FakeClient:
+class FakeModels:
     def __init__(self, responses=None) -> None:
+        self.calls = []
+        self.responses = responses or []
+
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.responses.pop(0)
+
+
+class FakeClient:
+    def __init__(self, responses=None, model_responses=None) -> None:
         self.interactions = FakeInteractions(responses)
+        self.models = FakeModels(model_responses)
 
     def close(self) -> None:
         pass
@@ -277,6 +289,139 @@ class ChatApiTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 422)
+
+    def test_practice_generates_three_structured_question_types(self) -> None:
+        questions = [
+            {
+                "question": "Tính 2 + 3.",
+                "type": "mcq",
+                "options": ["4", "5", "6", "7"],
+                "answer": "B",
+                "explanation": "2 + 3 = 5.",
+                "difficulty": 1,
+                "topic": "Phép cộng",
+            },
+            {
+                "question": "2 + 3 = 5.",
+                "type": "true_false",
+                "options": ["Đúng", "Sai"],
+                "answer": "Đúng",
+                "explanation": "Tổng của 2 và 3 bằng 5.",
+                "difficulty": 1,
+                "topic": "Phép cộng",
+            },
+            {
+                "question": "Rút gọn 2(x + 1).",
+                "type": "short_answer",
+                "options": [],
+                "answer": "2*x + 2",
+                "explanation": "Phân phối 2 vào từng hạng tử.",
+                "difficulty": 2,
+                "topic": "Đại số",
+            },
+        ]
+        fake_client = FakeClient(
+            model_responses=[
+                SimpleNamespace(parsed={"questions": questions}),
+            ]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/practice",
+                    json={
+                        "question": "Tính 2 + 2.",
+                        "answer": "4",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [question["type"] for question in response.json()["questions"]],
+            ["mcq", "true_false", "short_answer"],
+        )
+        generation_call = fake_client.models.calls[0]
+        self.assertEqual(generation_call["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(
+            generation_call["config"]["response_mime_type"],
+            "application/json",
+        )
+        self.assertEqual(
+            generation_call["config"]["response_json_schema"],
+            PracticeSet.model_json_schema(),
+        )
+        self.assertNotIn("response_schema", generation_call["config"])
+        self.assertEqual(
+            generation_call["config"]["system_instruction"],
+            PRACTICE_SYSTEM_INSTRUCTION,
+        )
+        self.assertIn("Tính 2 + 2.", generation_call["contents"])
+
+    def test_practice_rejects_missing_or_invalid_structured_output(self) -> None:
+        invalid_output = {
+            "questions": [
+                {
+                    "question": "Chọn kết quả.",
+                    "type": "mcq",
+                    "options": ["1", "2"],
+                    "answer": "A",
+                    "explanation": "Giải thích.",
+                    "difficulty": 1,
+                    "topic": "Đại số",
+                }
+            ]
+        }
+        duplicate_types = {
+            "questions": [
+                {
+                    "question": "Chọn kết quả.",
+                    "type": "mcq",
+                    "options": ["1", "2", "3", "4"],
+                    "answer": "A",
+                    "explanation": "Giải thích.",
+                    "difficulty": 1,
+                    "topic": "Đại số",
+                }
+                for _ in range(3)
+            ]
+        }
+        for parsed in (None, invalid_output, duplicate_types):
+            fake_client = FakeClient(
+                model_responses=[SimpleNamespace(parsed=parsed)]
+            )
+            with (
+                patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+                patch("backend.api.genai.Client", return_value=fake_client),
+            ):
+                with TestClient(create_app()) as client:
+                    response = client.post(
+                        "/api/practice",
+                        json={"question": "Tính 1 + 1.", "answer": "2"},
+                    )
+
+            self.assertEqual(response.status_code, 502)
+
+    def test_practice_rejects_blank_input_and_requires_api_key(self) -> None:
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("backend.api.load_project_env"),
+        ):
+            os.environ.pop("GEMINI_API_KEY", None)
+            with TestClient(create_app()) as client:
+                blank_response = client.post(
+                    "/api/practice",
+                    json={"question": "  ", "answer": "2"},
+                )
+                missing_key_response = client.post(
+                    "/api/practice",
+                    json={"question": "Tính 1 + 1.", "answer": "2"},
+                )
+
+        self.assertEqual(blank_response.status_code, 422)
+        self.assertEqual(missing_key_response.status_code, 503)
 
 
 if __name__ == "__main__":

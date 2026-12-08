@@ -10,6 +10,7 @@
 - Gia sư có thể dùng function calling để kiểm tra giải phương trình, đạo hàm, nguyên hàm, rút gọn và tính giá trị bằng SymPy; huy hiệu xác minh chỉ hiện khi công cụ tính toán thành công.
 - Có thể chụp trực tiếp bằng camera điện thoại, chọn hoặc dán ảnh đề bài; ảnh được nén trên trình duyệt và gia sư chép lại đề bằng LaTeX để xác nhận trước khi giải.
 - Có thể dựng đồ thị hàm số và hình học/vectơ tương tác từ dữ liệu của gia sư; hỗ trợ kéo thả, di chuyển và thu phóng.
+- Sau lời giải có thể tạo bộ 3 câu luyện tập dạng trắc nghiệm, đúng/sai và trả lời ngắn bằng Gemini structured output; chấm tại trình duyệt (kể cả biểu thức đa thức tương đương), không gọi Gemini khi chấm và lưu kết quả cùng lịch sử hội thoại.
 - Backend giữ khóa Gemini ở phía server và duy trì ngữ cảnh theo từng hội thoại.
 - Có thể tiếp tục dùng chatbot terminal cũ bằng `python main.py`.
 

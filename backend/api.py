@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai.errors import APIError
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS, MathToolError, run_math_tool
@@ -16,6 +16,7 @@ from backend.prompts import (
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
     MATH_TOOL_INSTRUCTION,
+    PRACTICE_SYSTEM_INSTRUCTION,
     SYSTEM_INSTRUCTION,
 )
 
@@ -65,6 +66,60 @@ class ChatResponse(BaseModel):
     answer: str
     conversation_id: str
     verified: bool = False
+
+
+class PracticeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=8000)
+    answer: str = Field(min_length=1, max_length=20000)
+
+    @field_validator("question", "answer")
+    @classmethod
+    def content_must_not_be_blank(cls, value: str) -> str:
+        content = value.strip()
+        if not content:
+            raise ValueError("Nội dung bài giải không được để trống.")
+        return content
+
+
+class PracticeQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=2000)
+    type: Literal["mcq", "true_false", "short_answer"]
+    options: list[str] = Field(max_length=4)
+    answer: str = Field(min_length=1, max_length=500)
+    explanation: str = Field(min_length=1, max_length=2000)
+    difficulty: int = Field(ge=1, le=3)
+    topic: str = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_answer_format(self) -> "PracticeQuestion":
+        if self.type == "mcq" and (
+            len(self.options) != 4 or self.answer not in {"A", "B", "C", "D"}
+        ):
+            raise ValueError("Câu trắc nghiệm cần bốn phương án và đáp án A-D.")
+        if self.type == "true_false" and (
+            self.options != ["Đúng", "Sai"] or self.answer not in self.options
+        ):
+            raise ValueError("Câu đúng/sai cần có đáp án Đúng hoặc Sai.")
+        if self.type == "short_answer" and self.options:
+            raise ValueError("Câu trả lời ngắn không có phương án lựa chọn.")
+        return self
+
+
+class PracticeSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[PracticeQuestion] = Field(min_length=3, max_length=3)
+
+    @model_validator(mode="after")
+    def contains_each_question_type(self) -> "PracticeSet":
+        question_types = {question.type for question in self.questions}
+        if question_types != {"mcq", "true_false", "short_answer"}:
+            raise ValueError("Bộ luyện tập cần có đủ ba dạng câu hỏi.")
+        return self
 
 
 def _function_call_steps(reply: Any) -> list[Any]:
@@ -214,6 +269,45 @@ def create_app() -> FastAPI:
             conversation_id=reply.id,
             verified=successful_tool_calls > 0 and not failed_tool_call,
         )
+
+    @application.post("/api/practice", response_model=PracticeSet)
+    def create_practice(body: PracticeRequest, request: Request) -> PracticeSet:
+        client = request.app.state.gemini_client
+        if client is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Backend chưa được cấu hình GEMINI_API_KEY.",
+            )
+
+        try:
+            response = client.models.generate_content(
+                model=request.app.state.model,
+                contents=(
+                    f"Bài tập học sinh vừa làm:\n{body.question}\n\n"
+                    f"Lời giải:\n{body.answer}\n\n"
+                    "Hãy tạo bộ câu hỏi luyện tập theo hướng dẫn."
+                ),
+                config={
+                    "response_mime_type": "application/json",
+                    "response_json_schema": PracticeSet.model_json_schema(),
+                    "system_instruction": PRACTICE_SYSTEM_INSTRUCTION,
+                },
+            )
+        except APIError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        if response.parsed is None:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini không trả về bộ câu hỏi đúng cấu trúc.",
+            )
+        try:
+            return PracticeSet.model_validate(response.parsed)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini trả về bộ câu hỏi không hợp lệ.",
+            ) from exc
 
     return application
 

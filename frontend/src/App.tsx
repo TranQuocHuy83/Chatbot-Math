@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import './App.css'
+import { answersEquivalent } from './practice'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
@@ -34,6 +35,23 @@ type Message = {
   createdAt: string
   image?: string
   verified?: boolean
+  practice?: PracticeSession
+}
+
+type PracticeQuestion = {
+  question: string
+  type: 'mcq' | 'true_false' | 'short_answer'
+  options: string[]
+  answer: string
+  explanation: string
+  difficulty: number
+  topic: string
+}
+
+type PracticeSession = {
+  questions: PracticeQuestion[]
+  answers: string[]
+  submitted: boolean
 }
 
 type ImageAttachment = {
@@ -135,7 +153,85 @@ function isMessage(value: unknown): value is Message {
     'createdAt' in value &&
     typeof value.createdAt === 'string' &&
     !Number.isNaN(Date.parse(value.createdAt)) &&
-    (!('verified' in value) || typeof value.verified === 'boolean')
+    (!('verified' in value) || typeof value.verified === 'boolean') &&
+    (!('practice' in value) || isPracticeSession(value.practice))
+  )
+}
+
+function isPracticeQuestion(value: unknown): value is PracticeQuestion {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('question' in value) ||
+    typeof value.question !== 'string' ||
+    !('type' in value) ||
+    !('options' in value) ||
+    !Array.isArray(value.options) ||
+    !value.options.every((option) => typeof option === 'string') ||
+    !('answer' in value) ||
+    typeof value.answer !== 'string' ||
+    !('explanation' in value) ||
+    typeof value.explanation !== 'string' ||
+    !('difficulty' in value) ||
+    typeof value.difficulty !== 'number' ||
+    !Number.isInteger(value.difficulty) ||
+    value.difficulty < 1 ||
+    value.difficulty > 3 ||
+    !('topic' in value) ||
+    typeof value.topic !== 'string'
+  ) {
+    return false
+  }
+
+  if (value.type === 'mcq') {
+    return (
+      value.options.length === 4 &&
+      ['A', 'B', 'C', 'D'].includes(value.answer)
+    )
+  }
+  if (value.type === 'true_false') {
+    return (
+      value.options.length === 2 &&
+      value.options[0] === 'Đúng' &&
+      value.options[1] === 'Sai' &&
+      value.options.includes(value.answer)
+    )
+  }
+  return value.type === 'short_answer' && value.options.length === 0
+}
+
+function isPracticeSession(value: unknown): value is PracticeSession {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'questions' in value &&
+    Array.isArray(value.questions) &&
+    value.questions.length === 3 &&
+    value.questions.every(isPracticeQuestion) &&
+    new Set(value.questions.map((question) => question.type)).size === 3 &&
+    'answers' in value &&
+    Array.isArray(value.answers) &&
+    value.answers.length === value.questions.length &&
+    value.answers.every((answer) => typeof answer === 'string') &&
+    'submitted' in value &&
+    typeof value.submitted === 'boolean'
+  )
+}
+
+function isPracticeResponse(
+  value: unknown,
+): value is { questions: PracticeQuestion[] } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'questions' in value &&
+    isPracticeSession({
+      questions: value.questions,
+      answers: Array.isArray(value.questions)
+        ? value.questions.map(() => '')
+        : [],
+      submitted: false,
+    })
   )
 }
 
@@ -268,6 +364,123 @@ function loadChatMode(): ChatMode {
   }
 }
 
+function PracticeCard({
+  messageId,
+  practice,
+  onAnswerChange,
+  onSubmit,
+}: {
+  messageId: string
+  practice: PracticeSession
+  onAnswerChange: (index: number, answer: string) => void
+  onSubmit: () => void
+}) {
+  const score = practice.questions.reduce((total, question, index) => {
+    const correct =
+      question.type === 'short_answer'
+        ? answersEquivalent(practice.answers[index], question.answer)
+        : practice.answers[index] === question.answer
+    return total + (correct ? 1 : 0)
+  }, 0)
+  const allAnswered = practice.answers.every((answer) => answer.trim().length > 0)
+  const typeNames = {
+    mcq: 'Trắc nghiệm nhiều lựa chọn',
+    true_false: 'Đúng / Sai',
+    short_answer: 'Trả lời ngắn',
+  }
+
+  return (
+    <section className="practice-card" aria-label="Bài luyện tập">
+      <div className="practice-card-heading">
+        <div>
+          <strong>Luyện tập tương tự</strong>
+          <span>3 câu · {practice.questions[0].topic}</span>
+        </div>
+        {practice.submitted && (
+          <span className="practice-score" role="status">
+            {score} / {practice.questions.length} câu đúng
+          </span>
+        )}
+      </div>
+      {practice.questions.map((question, index) => {
+        const answer = practice.answers[index]
+        const correct =
+          question.type === 'short_answer'
+            ? answersEquivalent(answer, question.answer)
+            : answer === question.answer
+
+        return (
+          <fieldset
+            className={`practice-question${practice.submitted ? (correct ? ' practice-correct' : ' practice-incorrect') : ''}`}
+            key={`${question.topic}-${index}`}
+            disabled={practice.submitted}
+          >
+            <legend>
+              Câu {index + 1} · {typeNames[question.type]} · Mức độ{' '}
+              {question.difficulty}/3
+            </legend>
+            <p className="practice-question-text">{question.question}</p>
+            {question.type === 'short_answer' ? (
+              <input
+                className="practice-short-answer"
+                type="text"
+                value={answer}
+                placeholder="Nhập số hoặc biểu thức, ví dụ 2(x + 1)"
+                aria-label={`Đáp án câu ${index + 1}`}
+                onChange={(event) => onAnswerChange(index, event.target.value)}
+              />
+            ) : (
+              <div className="practice-options">
+                {question.options.map((option, optionIndex) => {
+                  const value =
+                    question.type === 'mcq'
+                      ? String.fromCharCode(65 + optionIndex)
+                      : option
+                  return (
+                    <label className="practice-option" key={value}>
+                      <input
+                        type="radio"
+                        name={`practice-${messageId}-${index}`}
+                        value={value}
+                        checked={answer === value}
+                        onChange={() => onAnswerChange(index, value)}
+                      />
+                      <span>
+                        {question.type === 'mcq' ? `${value}. ` : ''}
+                        {option}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            )}
+            {practice.submitted && (
+              <div className="practice-feedback">
+                <strong>
+                  {correct
+                    ? 'Chính xác!'
+                    : `Chưa đúng. Đáp án: ${question.answer}`}
+                </strong>
+                <p>{question.explanation}</p>
+              </div>
+            )}
+          </fieldset>
+        )
+      })}
+      {!practice.submitted && (
+        <button
+          className="practice-submit"
+          type="button"
+          onClick={onSubmit}
+          disabled={!allAnswered}
+        >
+          Nộp bài và xem kết quả
+        </button>
+      )}
+    </section>
+  )
+}
+
 function App() {
   const [historyLoad] = useState(loadConversations)
   const [conversations, setConversations] = useState<Conversation[]>(
@@ -282,6 +495,7 @@ function App() {
   const [image, setImage] = useState<ImageAttachment | null>(null)
   const [mode, setMode] = useState<ChatMode>(loadChatMode)
   const [loading, setLoading] = useState(false)
+  const [practiceLoadingId, setPracticeLoadingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(historyLoad.error)
   const [health, setHealth] = useState<HealthStatus>('checking')
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -326,6 +540,7 @@ function App() {
               content: message.content,
               createdAt: message.createdAt,
               ...(message.verified ? { verified: true } : {}),
+              ...(message.practice ? { practice: message.practice } : {}),
             })),
           })),
         ),
@@ -513,6 +728,96 @@ function App() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const startPractice = async (
+    messageId: string,
+    question: string,
+    answer: string,
+  ) => {
+    if (practiceLoadingId) return
+    setPracticeLoadingId(messageId)
+    setError(null)
+    try {
+      const response = await fetch('/api/practice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, answer }),
+      })
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch {
+        throw new Error('Backend trả về dữ liệu luyện tập không hợp lệ.')
+      }
+      if (!response.ok) {
+        throw new Error(getErrorMessage(payload, response.status))
+      }
+      if (!isPracticeResponse(payload)) {
+        throw new Error('Bộ câu hỏi trả về không đúng định dạng.')
+      }
+
+      const practice: PracticeSession = {
+        questions: payload.questions,
+        answers: payload.questions.map(() => ''),
+        submitted: false,
+      }
+      updateConversations((current) =>
+        current.map((conversation) => ({
+          ...conversation,
+          messages: conversation.messages.map((message) =>
+            message.id === messageId ? { ...message, practice } : message,
+          ),
+        })),
+      )
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Không thể tạo bài luyện tập. Vui lòng thử lại.',
+      )
+    } finally {
+      setPracticeLoadingId(null)
+    }
+  }
+
+  const changePracticeAnswer = (
+    messageId: string,
+    questionIndex: number,
+    answer: string,
+  ) => {
+    updateConversations((current) =>
+      current.map((conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map((message) => {
+          if (!message.practice || message.id !== messageId) return message
+          const answers = [...message.practice.answers]
+          answers[questionIndex] = answer
+          return {
+            ...message,
+            practice: { ...message.practice, answers },
+          }
+        }),
+      })),
+    )
+  }
+
+  const submitPractice = (messageId: string) => {
+    updateConversations((current) =>
+      current.map((conversation) => ({
+        ...conversation,
+        messages: conversation.messages.map((message) =>
+          message.id === messageId &&
+          message.practice &&
+          message.practice.answers.every((answer) => answer.trim())
+            ? {
+                ...message,
+                practice: { ...message.practice, submitted: true },
+              }
+            : message,
+        ),
+      })),
+    )
   }
 
   const openConversation = (conversation: Conversation) => {
@@ -783,98 +1088,147 @@ function App() {
             </div>
           ) : (
             <div className="conversation">
-              {messages.map((message) => (
-                <article
-                  className={`message-row message-${message.role}`}
-                  key={message.id}
-                >
-                  <div
-                    className={`avatar message-avatar ${message.role === 'assistant' ? 'avatar-tutor' : 'avatar-user'}`}
+              {messages.map((message, index) => {
+                const previousUserMessage = messages
+                  .slice(0, index)
+                  .reverse()
+                  .find((item) => item.role === 'user')
+                return (
+                  <article
+                    className={`message-row message-${message.role}`}
+                    key={message.id}
                   >
-                    {message.role === 'assistant' ? (
-                      <Sparkles size={17} />
-                    ) : (
-                      'B'
-                    )}
-                  </div>
-                  <div className="message-body">
-                    <div className="message-meta">
-                      <strong>
-                        {message.role === 'assistant' ? 'Gia sư Toán' : 'Bạn'}
-                      </strong>
-                      <time>
-                        {new Date(message.createdAt).toLocaleTimeString('vi-VN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </time>
-                    </div>
                     <div
-                      className={`message-content ${message.role === 'user' ? 'user-content' : 'assistant-content'}`}
+                      className={`avatar message-avatar ${message.role === 'assistant' ? 'avatar-tutor' : 'avatar-user'}`}
                     >
                       {message.role === 'assistant' ? (
-                        <>
-                          <Suspense
-                            fallback={
-                              <span className="markdown-loading">
-                                Đang hiển thị lời giải...
-                              </span>
-                            }
-                          >
-                            <MarkdownMessage content={message.content} />
-                          </Suspense>
-                          {message.verified && (
-                            <div
-                              className="verification-badge"
-                              aria-label="Đã kiểm chứng bằng SymPy"
-                            >
-                              <BadgeCheck size={14} />
-                              <span>Đã kiểm chứng bằng SymPy</span>
-                            </div>
-                          )}
-                        </>
+                        <Sparkles size={17} />
                       ) : (
-                        <>
-                          {message.image && (
-                            <img
-                              className="message-image"
-                              src={message.image}
-                              alt="Ảnh đề bài đã gửi"
-                            />
-                          )}
-                          <p>{message.content}</p>
-                        </>
+                        'B'
                       )}
                     </div>
-                    {message.role === 'assistant' && mode === 'hint' && (
-                      <div className="message-actions">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void sendMessage(
-                              'Cho tôi một gợi ý khác để tự làm tiếp, đừng tiết lộ đáp án cuối.',
-                            )
-                          }
-                          disabled={loading}
-                        >
-                          Cho tôi gợi ý khác
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void sendMessage(
-                              'Vui lòng trình bày lời giải đầy đủ cho bài toán vừa rồi.',
-                            )
-                          }
-                          disabled={loading}
-                        >
-                          Xem lời giải
-                        </button>
+                    <div className="message-body">
+                      <div className="message-meta">
+                        <strong>
+                          {message.role === 'assistant' ? 'Gia sư Toán' : 'Bạn'}
+                        </strong>
+                        <time>
+                          {new Date(message.createdAt).toLocaleTimeString(
+                            'vi-VN',
+                            {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            },
+                          )}
+                        </time>
                       </div>
-                    )}
-                  </div>
-                </article>
-              ))}
+                      <div
+                        className={`message-content ${message.role === 'user' ? 'user-content' : 'assistant-content'}`}
+                      >
+                        {message.role === 'assistant' ? (
+                          <>
+                            <Suspense
+                              fallback={
+                                <span className="markdown-loading">
+                                  Đang hiển thị lời giải...
+                                </span>
+                              }
+                            >
+                              <MarkdownMessage content={message.content} />
+                            </Suspense>
+                            {message.verified && (
+                              <div
+                                className="verification-badge"
+                                aria-label="Đã kiểm chứng bằng SymPy"
+                              >
+                                <BadgeCheck size={14} />
+                                <span>Đã kiểm chứng bằng SymPy</span>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            {message.image && (
+                              <img
+                                className="message-image"
+                                src={message.image}
+                                alt="Ảnh đề bài đã gửi"
+                              />
+                            )}
+                            <p>{message.content}</p>
+                          </>
+                        )}
+                      </div>
+                      {message.role === 'assistant' &&
+                        previousUserMessage &&
+                        !previousUserMessage.image && (
+                          <div className="practice-offer">
+                            <span>Muốn làm thử 3 bài tương tự không?</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void startPractice(
+                                  message.id,
+                                  previousUserMessage.content,
+                                  message.content,
+                                )
+                              }
+                              disabled={
+                                practiceLoadingId !== null || !!message.practice
+                              }
+                            >
+                              {practiceLoadingId === message.id
+                                ? 'Đang tạo câu hỏi...'
+                                : message.practice
+                                  ? 'Đã tạo bài luyện tập'
+                                  : 'Tạo 3 câu luyện tập'}
+                            </button>
+                          </div>
+                        )}
+                      {message.practice && (
+                        <PracticeCard
+                          messageId={message.id}
+                          practice={message.practice}
+                          onAnswerChange={(questionIndex, answer) =>
+                            changePracticeAnswer(
+                              message.id,
+                              questionIndex,
+                              answer,
+                            )
+                          }
+                          onSubmit={() => submitPractice(message.id)}
+                        />
+                      )}
+                      {message.role === 'assistant' && mode === 'hint' && (
+                        <div className="message-actions">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void sendMessage(
+                                'Cho tôi một gợi ý khác để tự làm tiếp, đừng tiết lộ đáp án cuối.',
+                              )
+                            }
+                            disabled={loading}
+                          >
+                            Cho tôi gợi ý khác
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void sendMessage(
+                                'Vui lòng trình bày lời giải đầy đủ cho bài toán vừa rồi.',
+                              )
+                            }
+                            disabled={loading}
+                          >
+                            Xem lời giải
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
 
               {loading && (
                 <article className="message-row message-assistant">
