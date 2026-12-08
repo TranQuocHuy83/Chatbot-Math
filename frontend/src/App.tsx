@@ -20,6 +20,7 @@ import {
   Shapes,
   ShieldCheck,
   Sparkles,
+  Mic,
   X,
 } from 'lucide-react'
 import './App.css'
@@ -86,6 +87,39 @@ type ChatResponse = {
   answer: string
   conversation_id: string
   verified: boolean
+}
+
+type SpeechRecognitionResultLike = {
+  isFinal: boolean
+  0: { transcript: string }
+}
+
+type SpeechRecognitionEventLike = {
+  resultIndex: number
+  results: ArrayLike<SpeechRecognitionResultLike>
+}
+
+type SpeechRecognitionLike = {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  start: () => void
+  stop: () => void
+  abort: () => void
+  onstart: (() => void) | null
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null
+  onerror: ((event: { error: string }) => void) | null
+  onnomatch: (() => void) | null
+  onend: (() => void) | null
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
+
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionConstructor
+    webkitSpeechRecognition?: SpeechRecognitionConstructor
+  }
 }
 
 const topics: Topic[] = [
@@ -495,6 +529,7 @@ function App() {
   const [mode, setMode] = useState<ChatMode>(loadChatMode)
   const [loading, setLoading] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
+  const [listening, setListening] = useState(false)
   const [practiceLoadingId, setPracticeLoadingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(historyLoad.error)
   const [health, setHealth] = useState<HealthStatus>('checking')
@@ -504,6 +539,7 @@ function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId,
   )
@@ -577,11 +613,20 @@ function App() {
     return () => controller.abort()
   }, [])
 
+  useEffect(
+    () => () => {
+      recognitionRef.current?.abort()
+    },
+    [],
+  )
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, loading])
 
   const startNewChat = () => {
+    recognitionRef.current?.stop()
+    setListening(false)
     setActiveConversationId(null)
     setActiveTopic(null)
     setInput('')
@@ -951,6 +996,109 @@ function App() {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       void sendMessage()
+    }
+  }
+
+  const toggleSpeechInput = async () => {
+    if (listening) {
+      recognitionRef.current?.stop()
+      setListening(false)
+      return
+    }
+
+    const Recognition =
+      window.SpeechRecognition ?? window.webkitSpeechRecognition
+    if (!Recognition) {
+      setError(
+        'Trình duyệt không hỗ trợ nhập giọng nói. Hãy dùng Chrome hoặc Edge.',
+      )
+      return
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Trình duyệt không thể truy cập micro. Hãy dùng Chrome hoặc Edge.')
+      return
+    }
+
+    let microphoneStream: MediaStream
+    try {
+      microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch (caught) {
+      if (caught instanceof DOMException) {
+        if (caught.name === 'NotAllowedError' || caught.name === 'SecurityError') {
+          setError(
+            'Truy cập micro bị từ chối. Hãy cho phép micro trong biểu tượng khối bên thanh địa chỉ.',
+          )
+        } else if (caught.name === 'NotFoundError') {
+          setError('Không tìm thấy thiết bị micro trên máy tính.')
+        } else if (caught.name === 'NotReadableError') {
+          setError('Micro đang được ứng dụng khác sử dụng hoặc bị thiết bị chặn.')
+        } else {
+          setError('Không thể mở micro. Hãy kiểm tra thiết bị và quyền truy cập.')
+        }
+      } else {
+        setError('Không thể mở micro. Hãy thử lại.')
+      }
+      return
+    }
+    for (const track of microphoneStream.getTracks()) track.stop()
+
+    const recognition = new Recognition()
+    recognition.lang = 'vi-VN'
+    recognition.continuous = false
+    recognition.interimResults = true
+    const baseInput = input
+
+    recognition.onstart = () => {
+      setListening(true)
+      setError(null)
+    }
+    recognition.onresult = (event) => {
+      let transcript = ''
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        transcript += event.results[index][0].transcript
+      }
+      const spokenText = transcript.trim()
+      setInput(
+        spokenText
+          ? `${baseInput}${baseInput.trim() ? ' ' : ''}${spokenText}`
+          : baseInput,
+      )
+    }
+    recognition.onerror = (event) => {
+      setListening(false)
+      if (event.error === 'not-allowed') {
+        setError('Bạn chưa cấp quyền sử dụng micro cho trang web.')
+      } else if (event.error === 'no-speech') {
+        setError('Không nghe thấy giọng nói. Hãy thử nhấn micro và nói lại.')
+      } else if (event.error === 'audio-capture') {
+        setError('Không mở được micro. Hãy kiểm tra thiết bị ghi âm.')
+      } else if (event.error === 'network') {
+        setError('Dịch vụ nhận giọng nói bị gián đoạn mạng. Hãy kiểm tra Internet.')
+      } else if (event.error === 'language-not-supported') {
+        setError('Trình duyệt không hỗ trợ nhận dạng tiếng Việt.')
+      } else if (event.error !== 'aborted') {
+        setError('Không thể nhận giọng nói lúc này. Vui lòng thử lại.')
+      }
+    }
+    recognition.onnomatch = () => {
+      setListening(false)
+      setError('Không nhận dạng được lời nói. Hãy nói gần micro và rõ hơn.')
+    }
+    recognition.onend = () => {
+      setListening(false)
+      recognitionRef.current = null
+    }
+
+    recognitionRef.current = recognition
+    setListening(true)
+    setError(null)
+    try {
+      recognition.start()
+    } catch {
+      setListening(false)
+      recognitionRef.current = null
+      setError('Micro đang được sử dụng. Hãy thử lại sau giây lát.')
     }
   }
 
@@ -1367,7 +1515,10 @@ function App() {
               </div>
             )}
 
-            <form className="composer" onSubmit={handleSubmit}>
+            <form
+              className={`composer ${listening ? 'composer-listening' : ''}`}
+              onSubmit={handleSubmit}
+            >
               <div className="mode-toggle" role="group" aria-label="Chế độ trả lời">
                 <button
                   type="button"
@@ -1441,6 +1592,17 @@ function App() {
                     dán ảnh bằng <kbd>Ctrl + V</kbd>
                   </span>
                 </div>
+                <button
+                  className={`attach-button ${listening ? 'attach-button-active' : ''}`}
+                  type="button"
+                  aria-label={listening ? 'Dừng nhập bằng giọng nói' : 'Nhập đề bài bằng giọng nói'}
+                  aria-pressed={listening}
+                  title={listening ? 'Đang nghe — nhấn để dừng' : 'Nhập bằng giọng nói'}
+                  onClick={toggleSpeechInput}
+                  disabled={loading}
+                >
+                  <Mic size={17} />
+                </button>
                 <button
                   className="attach-button"
                   type="button"

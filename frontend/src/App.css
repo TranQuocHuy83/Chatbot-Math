@@ -1260,6 +1260,25 @@
   box-shadow: 0 8px 28px rgba(31, 92, 169, 0.11), 0 0 0 3px rgba(31, 92, 169, 0.08);
 }
 
+.composer-listening {
+  border-color: #e28d75;
+  box-shadow:
+    0 8px 28px rgba(226, 141, 117, 0.16),
+    0 0 0 5px rgba(226, 141, 117, 0.13),
+    0 0 22px rgba(226, 141, 117, 0.18);
+  animation: listening-border 1.15s ease-in-out infinite;
+}
+
+@keyframes listening-border {
+  50% {
+    border-color: #efaa95;
+    box-shadow:
+      0 8px 28px rgba(226, 141, 117, 0.18),
+      0 0 0 8px rgba(226, 141, 117, 0.11),
+      0 0 30px rgba(226, 141, 117, 0.22);
+  }
+}
+
 .composer textarea {
   display: block;
   width: 100%;
@@ -1364,6 +1383,20 @@ kbd {
 .attach-button:not(:disabled):hover {
   color: var(--ctu-blue);
   background: var(--ctu-blue-soft);
+}
+
+.attach-button-active {
+  color: #a63e4e;
+  border-color: #f0bfc7;
+  background: #fff3f5;
+  box-shadow: 0 0 0 5px rgba(226, 141, 117, 0.14);
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  50% {
+    box-shadow: 0 0 0 8px rgba(226, 141, 117, 0.08);
+  }
 }
 
 .attach-button:disabled {
