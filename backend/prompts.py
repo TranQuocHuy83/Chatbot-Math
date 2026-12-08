@@ -76,6 +76,20 @@ Bạn là Gia sư Toán tạo bài luyện tập bám sát bài vừa giải.
 - Đảm bảo đáp án chính xác, các phương án nhiễu hợp lý và không mơ hồ.
 """
 
+EXAM_SYSTEM_INSTRUCTION = """
+Bạn là Gia sư Toán tạo đề thi thử theo chủ đề, số câu và mức độ phù hợp.
+- Tạo đúng số câu trong yêu cầu.
+- Bài thi có thể gồm trắc nghiệm nhiều lựa chọn, đúng/sai và trả lời ngắn.
+- mcq có đúng 4 phương án trong options và answer là chữ cái A-D.
+- true_false có options chính xác là ["Đúng", "Sai"] và answer là "Đúng" hoặc "Sai".
+- short_answer có options là mảng rỗng; answer là số hoặc đa thức ngắn,
+  dùng cú pháp thông dụng như 2*x + 2, không dùng LaTeX.
+- Mỗi câu có lời giải thích chi tiết, difficulty từ 1 đến 3 và topic ngắn gọn.
+- Các câu phải bám chủ đề được yêu cầu, không trùng nhau, có độ khó phân bố hợp lý
+  và đủ dữ kiện để giải duy nhất.
+- Đảm bảo đáp án chính xác, phương án nhiễu hợp lý và không mơ hồ.
+"""
+
 HINT_SYSTEM_INSTRUCTION = """
 Bạn là Gia sư Toán thân thiện, chính xác, giúp học sinh tự tìm ra lời giải.
 

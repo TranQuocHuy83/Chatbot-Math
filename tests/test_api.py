@@ -17,6 +17,7 @@ from backend.api import (
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS
 from backend.prompts import (
+    EXAM_SYSTEM_INSTRUCTION,
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
     MATH_TOOL_INSTRUCTION,
@@ -338,6 +339,63 @@ class ChatApiTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 422)
+
+    def test_exam_generates_requested_number_of_questions(self) -> None:
+        questions = [
+            {
+                "question": "Giải phương trình x + 1 = 3.",
+                "type": "short_answer",
+                "options": [],
+                "answer": "2",
+                "explanation": "Trừ 1 ở hai vế, ta được x = 2.",
+                "difficulty": 1,
+                "topic": "Đại số",
+            },
+            {
+                "question": "5 là số nguyên.",
+                "type": "true_false",
+                "options": ["Đúng", "Sai"],
+                "answer": "Đúng",
+                "explanation": "Mọi số nguyên dương đều là số nguyên.",
+                "difficulty": 1,
+                "topic": "Số học",
+            },
+            {
+                "question": "Kết quả của 2 + 3 là bao nhiêu?",
+                "type": "mcq",
+                "options": ["4", "5", "6", "7"],
+                "answer": "B",
+                "explanation": "2 cộng 3 bằng 5.",
+                "difficulty": 1,
+                "topic": "Số học",
+            },
+        ]
+        fake_client = FakeClient(
+            model_responses=[SimpleNamespace(parsed={"questions": questions})]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/exam",
+                    json={
+                        "topic": "Đại số",
+                        "question_count": 3,
+                        "time_minutes": 10,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["questions"]), 3)
+        call = fake_client.models.calls[0]
+        self.assertIn("Chủ đề thi thử: Đại số", call["contents"])
+        self.assertIn("Số câu: 3", call["contents"])
+        self.assertEqual(
+            call["config"]["system_instruction"],
+            EXAM_SYSTEM_INSTRUCTION,
+        )
 
     def test_practice_generates_three_structured_question_types(self) -> None:
         questions = [

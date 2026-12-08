@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS, MathToolError, run_math_tool
 from backend.prompts import (
+    EXAM_SYSTEM_INSTRUCTION,
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
     MATH_TOOL_INSTRUCTION,
@@ -123,6 +124,28 @@ class PracticeSet(BaseModel):
         if question_types != {"mcq", "true_false", "short_answer"}:
             raise ValueError("Bộ luyện tập cần có đủ ba dạng câu hỏi.")
         return self
+
+
+class ExamRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    topic: str = Field(min_length=1, max_length=100)
+    question_count: int = Field(ge=3, le=10)
+    time_minutes: int = Field(ge=3, le=60)
+
+    @field_validator("topic")
+    @classmethod
+    def topic_must_not_be_blank(cls, value: str) -> str:
+        topic = value.strip()
+        if not topic:
+            raise ValueError("Chủ đề thi thử không được để trống.")
+        return topic
+
+
+class ExamSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[PracticeQuestion] = Field(min_length=3, max_length=10)
 
 
 def normalize_vector_latex(text: str) -> str:
@@ -339,6 +362,49 @@ def create_app() -> FastAPI:
             )
 
         return chat_response
+
+    @application.post("/api/exam", response_model=ExamSet)
+    def create_exam(body: ExamRequest, request: Request) -> ExamSet:
+        client = request.app.state.gemini_client
+        if client is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Backend chưa được cấu hình GEMINI_API_KEY.",
+            )
+
+        try:
+            response = client.models.generate_content(
+                model=request.app.state.model,
+                contents=(
+                    f"Chủ đề thi thử: {body.topic}\n"
+                    f"Số câu: {body.question_count}\n"
+                    f"Thời lượng đề xuất: {body.time_minutes} phút\n"
+                    "Hãy tạo đề thi thử theo hướng dẫn."
+                ),
+                config={
+                    "response_mime_type": "application/json",
+                    "response_json_schema": ExamSet.model_json_schema(),
+                    "system_instruction": EXAM_SYSTEM_INSTRUCTION,
+                },
+            )
+        except APIError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        if response.parsed is None:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini không trả về đề thi đúng cấu trúc.",
+            )
+        try:
+            exam = ExamSet.model_validate(response.parsed)
+            if len(exam.questions) != body.question_count:
+                raise ValueError("Số câu đề thi không khớp với yêu cầu.")
+            return exam
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini trả về đề thi không hợp lệ.",
+            ) from exc
 
     @application.post("/api/practice", response_model=PracticeSet)
     def create_practice(body: PracticeRequest, request: Request) -> PracticeSet:

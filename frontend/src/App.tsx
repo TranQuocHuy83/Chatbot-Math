@@ -54,6 +54,14 @@ type PracticeSession = {
   submitted: boolean
 }
 
+type ExamSession = {
+  topic: string
+  questions: PracticeQuestion[]
+  answers: string[]
+  submitted: boolean
+  remainingSeconds: number
+}
+
 type ImageAttachment = {
   data: string
   dataUrl: string
@@ -489,12 +497,14 @@ function PracticeCard({
             )}
             {practice.submitted && (
               <div className="practice-feedback">
-                <strong>
-                  {correct
-                    ? 'Chính xác!'
-                    : `Chưa đúng. Đáp án: ${question.answer}`}
-                </strong>
-                <p>{question.explanation}</p>
+                {correct ? (
+                  <strong className="answer-correct-message">Đáp án đúng</strong>
+                ) : (
+                  <>
+                    <strong>Chưa đúng. Đáp án: {question.answer}</strong>
+                    <p>{question.explanation}</p>
+                  </>
+                )}
               </div>
             )}
           </fieldset>
@@ -510,6 +520,138 @@ function PracticeCard({
           Nộp bài và xem kết quả
         </button>
       )}
+    </section>
+  )
+}
+
+function ExamCard({
+  exam,
+  onAnswerChange,
+  onSubmit,
+  onClose,
+}: {
+  exam: ExamSession
+  onAnswerChange: (index: number, answer: string) => void
+  onSubmit: () => void
+  onClose: () => void
+}) {
+  const score = exam.questions.reduce((total, question, index) => {
+    const correct =
+      question.type === 'short_answer'
+        ? answersEquivalent(exam.answers[index], question.answer)
+        : exam.answers[index] === question.answer
+    return total + (correct ? 1 : 0)
+  }, 0)
+  const minutes = Math.floor(exam.remainingSeconds / 60)
+  const seconds = exam.remainingSeconds % 60
+  const timeText = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  const typeNames = {
+    mcq: 'Trắc nghiệm nhiều lựa chọn',
+    true_false: 'Đúng / Sai',
+    short_answer: 'Trả lời ngắn',
+  }
+
+  return (
+    <section className="exam-card" aria-label="Bài thi thử">
+      <div className="exam-card-heading">
+        <div>
+          <strong>Thi thử: {exam.topic}</strong>
+          <span>{exam.questions.length} câu</span>
+        </div>
+        {!exam.submitted ? (
+          <span
+            className={`exam-timer ${exam.remainingSeconds <= 60 ? 'exam-timer-danger' : ''}`}
+            role="timer"
+            aria-live="polite"
+          >
+            {timeText}
+          </span>
+        ) : (
+          <span className="practice-score" role="status">
+            {score} / {exam.questions.length} điểm
+          </span>
+        )}
+      </div>
+
+      {exam.questions.map((question, index) => {
+        const answer = exam.answers[index]
+        const correct =
+          question.type === 'short_answer'
+            ? answersEquivalent(answer, question.answer)
+            : answer === question.answer
+
+        return (
+          <fieldset
+            className={`practice-question${exam.submitted ? (correct ? ' practice-correct' : ' practice-incorrect') : ''}`}
+            key={`exam-${exam.topic}-${index}`}
+            disabled={exam.submitted}
+          >
+            <legend>
+              Câu {index + 1} · {typeNames[question.type]} · Mức độ{' '}
+              {question.difficulty}/3
+            </legend>
+            <p className="practice-question-text">{question.question}</p>
+            {question.type === 'short_answer' ? (
+              <input
+                className="practice-short-answer"
+                type="text"
+                value={answer}
+                placeholder="Nhập số hoặc biểu thức"
+                aria-label={`Đáp án thi câu ${index + 1}`}
+                onChange={(event) => onAnswerChange(index, event.target.value)}
+              />
+            ) : (
+              <div className="practice-options">
+                {question.options.map((option, optionIndex) => {
+                  const value =
+                    question.type === 'mcq'
+                      ? String.fromCharCode(65 + optionIndex)
+                      : option
+                  return (
+                    <label className="practice-option" key={value}>
+                      <input
+                        type="radio"
+                        name={`exam-${index}`}
+                        value={value}
+                        checked={answer === value}
+                        onChange={() => onAnswerChange(index, value)}
+                      />
+                      <span>
+                        {question.type === 'mcq' ? `${value}. ` : ''}
+                        {option}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            )}
+            {exam.submitted && (
+              <div className="practice-feedback">
+                {correct ? (
+                  <strong className="answer-correct-message">Đáp án đúng</strong>
+                ) : (
+                  <>
+                    <strong>Chưa đúng. Đáp án đúng: {question.answer}</strong>
+                    <p>{question.explanation}</p>
+                  </>
+                )}
+              </div>
+            )}
+          </fieldset>
+        )
+      })}
+
+      <div className="exam-actions">
+        {!exam.submitted ? (
+          <button className="practice-submit" type="button" onClick={onSubmit}>
+            Nộp bài thi
+          </button>
+        ) : (
+          <button className="practice-submit" type="button" onClick={onClose}>
+            Hoàn thành
+          </button>
+        )}
+      </div>
     </section>
   )
 }
@@ -530,6 +672,11 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [listening, setListening] = useState(false)
+  const [examSession, setExamSession] = useState<ExamSession | null>(null)
+  const [examLoading, setExamLoading] = useState(false)
+  const [examTopic, setExamTopic] = useState('Đại số')
+  const [examCount, setExamCount] = useState(5)
+  const [examMinutes, setExamMinutes] = useState(10)
   const [practiceLoadingId, setPracticeLoadingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(historyLoad.error)
   const [health, setHealth] = useState<HealthStatus>('checking')
@@ -623,6 +770,24 @@ function App() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, loading])
+
+  useEffect(() => {
+    if (!examSession || examSession.submitted) return
+    const timer = window.setInterval(() => {
+      setExamSession((current) => {
+        if (!current || current.submitted) return current
+        if (current.remainingSeconds <= 1) {
+          return { ...current, remainingSeconds: 0, submitted: true }
+        }
+        return {
+          ...current,
+          remainingSeconds: current.remainingSeconds - 1,
+        }
+      })
+    }, 1000)
+
+    return () => window.clearInterval(timer)
+  }, [examSession?.submitted, Boolean(examSession)])
 
   const startNewChat = () => {
     recognitionRef.current?.stop()
@@ -853,6 +1018,78 @@ function App() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const startExam = async () => {
+    if (examLoading) return
+    setExamLoading(true)
+    setError(null)
+    try {
+      const response = await fetch('/api/exam', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: examTopic,
+          question_count: examCount,
+          time_minutes: examMinutes,
+        }),
+      })
+      const payload: unknown = await response.json()
+      if (!response.ok) {
+        throw new Error(getErrorMessage(payload, response.status))
+      }
+      if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        !('questions' in payload) ||
+        !Array.isArray(payload.questions) ||
+        payload.questions.length !== examCount ||
+        !payload.questions.every(isPracticeQuestion)
+      ) {
+        throw new Error('Dữ liệu đề thi thử không hợp lệ.')
+      }
+      const questions = payload.questions as PracticeQuestion[]
+
+      setExamSession({
+        topic: examTopic,
+        questions,
+        answers: questions.map(() => ''),
+        submitted: false,
+        remainingSeconds: examMinutes * 60,
+      })
+      setActiveTopic(null)
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : 'Không thể tạo đề thi thử.',
+      )
+    } finally {
+      setExamLoading(false)
+    }
+  }
+
+  const changeExamAnswer = (index: number, answer: string) => {
+    setExamSession((current) =>
+      current
+        ? {
+            ...current,
+            answers: current.answers.map((value, answerIndex) =>
+              answerIndex === index ? answer : value,
+            ),
+          }
+        : current,
+    )
+  }
+
+  const submitExam = () => {
+    setExamSession((current) =>
+      current ? { ...current, submitted: true } : current,
+    )
+  }
+
+  const closeExam = () => {
+    setExamSession(null)
   }
 
   const startPractice = async (
@@ -1262,33 +1499,115 @@ function App() {
                 Gia sư luôn sẵn sàng đồng hành cùng bạn.
               </p>
 
-              {selectedTopic ? (
+              {examSession ? (
+                <ExamCard
+                  exam={examSession}
+                  onAnswerChange={changeExamAnswer}
+                  onSubmit={submitExam}
+                  onClose={closeExam}
+                />
+              ) : selectedTopic ? (
                 <div
                   className={`topic-explorer ${selectedTopic === quickReview ? 'topic-explorer-review' : ''}`}
                 >
-                  <h2>
-                    {selectedTopic === quickReview
-                      ? 'Chọn mảng muốn ôn tập'
-                      : `Khám phá ${selectedTopic.title.toLowerCase()}`}
-                  </h2>
-                  <p>
-                    {selectedTopic === quickReview
-                      ? 'Mỗi gợi ý sẽ giúp bạn hệ thống kiến thức của một mảng lớn.'
-                      : 'Chọn một câu hỏi gợi ý hoặc nhập câu hỏi của riêng bạn bên dưới.'}
-                  </p>
-                  <div className="topic-question-list">
-                    {selectedTopic.questions.map((question) => (
-                      <button
-                        className="topic-question"
-                        key={question}
-                        onClick={() => void sendMessage(question)}
-                        disabled={loading}
-                      >
-                        <span>{question}</span>
-                        <span aria-hidden="true">↗</span>
-                      </button>
-                    ))}
-                  </div>
+                  {selectedTopic === quickReview ? (
+                    <>
+                      <h2>Chế độ thi thử</h2>
+                      <p>Chọn chủ đề, số câu và thời gian làm bài.</p>
+                      <div className="exam-setup">
+                        <label>
+                          <span>Chủ đề</span>
+                          <select
+                            value={examTopic}
+                            onChange={(event) => setExamTopic(event.target.value)}
+                          >
+                            {[
+                              'Số học',
+                              'Đại số',
+                              'Hình học',
+                              'Hàm số và Giải tích',
+                              'Lượng giác',
+                              'Xác suất và Thống kê',
+                            ].map((topic) => (
+                              <option key={topic} value={topic}>
+                                {topic}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>Số câu</span>
+                          <select
+                            value={examCount}
+                            onChange={(event) =>
+                              setExamCount(Number(event.target.value))
+                            }
+                          >
+                            {[3, 5, 10].map((count) => (
+                              <option key={count} value={count}>
+                                {count} câu
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          <span>Thời gian</span>
+                          <select
+                            value={examMinutes}
+                            onChange={(event) =>
+                              setExamMinutes(Number(event.target.value))
+                            }
+                          >
+                            {[5, 10, 15, 30].map((minutes) => (
+                              <option key={minutes} value={minutes}>
+                                {minutes} phút
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button
+                          className="exam-start-button"
+                          type="button"
+                          onClick={() => void startExam()}
+                          disabled={examLoading}
+                        >
+                          {examLoading ? 'Đang tạo đề...' : 'Bắt đầu thi thử'}
+                        </button>
+                      </div>
+                      <h3 className="exam-review-heading">Hoặc ôn tập theo chủ đề</h3>
+                      <div className="topic-question-list">
+                        {selectedTopic.questions.map((question) => (
+                          <button
+                            className="topic-question"
+                            key={question}
+                            onClick={() => void sendMessage(question)}
+                            disabled={loading}
+                          >
+                            <span>{question}</span>
+                            <span aria-hidden="true">↗</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <h2>Khám phá {selectedTopic.title.toLowerCase()}</h2>
+                      <p>Chọn một câu hỏi gợi ý hoặc nhập câu hỏi của riêng bạn bên dưới.</p>
+                      <div className="topic-question-list">
+                        {selectedTopic.questions.map((question) => (
+                          <button
+                            className="topic-question"
+                            key={question}
+                            onClick={() => void sendMessage(question)}
+                            disabled={loading}
+                          >
+                            <span>{question}</span>
+                            <span aria-hidden="true">↗</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="suggestion-grid">
