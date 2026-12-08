@@ -1,11 +1,14 @@
 import base64
 import json
 import os
+import re
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from google import genai
 from google.genai.errors import APIError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -120,6 +123,39 @@ class PracticeSet(BaseModel):
         if question_types != {"mcq", "true_false", "short_answer"}:
             raise ValueError("Bộ luyện tập cần có đủ ba dạng câu hỏi.")
         return self
+
+
+def normalize_vector_latex(text: str) -> str:
+    """Keep directed-segment notation on top of the segment in LaTeX."""
+    text = re.sub(
+        r"\\vec\s*\{\s*([A-Za-z])\s*([A-Za-z])\s*\}",
+        r"\\overrightarrow{\1\2}",
+        text,
+    )
+    text = re.sub(
+        r"\\vec\s*\{\s*([A-Za-z])\s*\}",
+        r"\\overrightarrow{\1}",
+        text,
+    )
+    return text
+
+
+def normalize_calculation_layout(text: str) -> str:
+    """Put formula-only lines containing multiple inline calculations on separate display lines."""
+    normalized_lines: list[str] = []
+    for line in text.splitlines():
+        formulas = re.findall(r"\$([^$\n]+)\$", line)
+        outside_formula = re.sub(r"\$[^$\n]+\$", "", line)
+        if (
+            len(formulas) >= 2
+            and re.fullmatch(r"[\s;,.，、:：-]*", outside_formula)
+        ):
+            normalized_lines.extend(
+                f"$$\n{formula.strip()}\n$$" for formula in formulas
+            )
+        else:
+            normalized_lines.append(line)
+    return "\n\n".join(normalized_lines)
 
 
 def _function_call_steps(reply: Any) -> list[Any]:
@@ -264,11 +300,45 @@ def create_app() -> FastAPI:
                 detail="Gemini không trả về nội dung văn bản.",
             )
 
-        return ChatResponse(
-            answer=reply.output_text,
+        answer = normalize_calculation_layout(
+            normalize_vector_latex(reply.output_text)
+        )
+        chat_response = ChatResponse(
+            answer=answer,
             conversation_id=reply.id,
             verified=successful_tool_calls > 0 and not failed_tool_call,
         )
+
+        if "text/event-stream" in request.headers.get("accept", ""):
+            async def stream_answer() -> AsyncIterator[str]:
+                chunk_size = 24
+                for index in range(0, len(answer), chunk_size):
+                    payload = json.dumps(
+                        {"type": "delta", "text": answer[index:index + chunk_size]},
+                        ensure_ascii=False,
+                    )
+                    yield f"data: {payload}\n\n"
+                    await asyncio.sleep(0.012)
+                payload = json.dumps(
+                    {
+                        "type": "done",
+                        "conversation_id": chat_response.conversation_id,
+                        "verified": chat_response.verified,
+                    },
+                    ensure_ascii=False,
+                )
+                yield f"data: {payload}\n\n"
+
+            return StreamingResponse(
+                stream_answer(),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+
+        return chat_response
 
     @application.post("/api/practice", response_model=PracticeSet)
     def create_practice(body: PracticeRequest, request: Request) -> PracticeSet:

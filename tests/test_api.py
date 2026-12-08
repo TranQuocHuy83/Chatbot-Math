@@ -8,7 +8,12 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.api import PracticeSet, create_app
+from backend.api import (
+    PracticeSet,
+    create_app,
+    normalize_calculation_layout,
+    normalize_vector_latex,
+)
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS
 from backend.prompts import (
@@ -52,6 +57,20 @@ class FakeClient:
 
 
 class ChatApiTests(unittest.TestCase):
+    def test_normalize_vector_latex_replaces_vec_with_overrightarrow(self) -> None:
+        self.assertEqual(
+            normalize_vector_latex(r"Vectơ $\vec{AB}$ và \vec{u}."),
+            r"Vectơ $\overrightarrow{AB}$ và \overrightarrow{u}.",
+        )
+
+    def test_normalize_calculation_layout_separates_formula_only_line(self) -> None:
+        self.assertEqual(
+            normalize_calculation_layout(
+                "$x_A=1+1$ $y_A=1$ $z_A=1$"
+            ),
+            "$$\nx_A=1+1\n$$\n\n$$\ny_A=1\n$$\n\n$$\nz_A=1\n$$",
+        )
+
     def test_load_project_env_reads_env_file_without_overriding_existing_values(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             env_file = Path(temp_dir) / ".env"
@@ -130,6 +149,36 @@ class ChatApiTests(unittest.TestCase):
             fake_client.interactions.calls[0]["system_instruction"],
             HINT_SYSTEM_INSTRUCTION + MATH_TOOL_INSTRUCTION,
         )
+
+    def test_chat_streams_answer_as_server_sent_events(self) -> None:
+        fake_client = FakeClient(
+            [
+                SimpleNamespace(
+                    id="stream-interaction",
+                    output_text=r"Vectơ $\vec{AB}$ có độ dài 5.",
+                )
+            ]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/chat",
+                    headers={"Accept": "text/event-stream"},
+                    json={"message": "Tính độ dài vectơ"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/event-stream", response.headers["content-type"])
+        streamed_answer = "".join(
+            json.loads(line[6:])["text"]
+            for line in response.text.splitlines()
+            if line.startswith("data: ") and json.loads(line[6:]).get("type") == "delta"
+        )
+        self.assertIn(r"\overrightarrow{AB}", streamed_answer)
+        self.assertIn('"type": "done"', response.text)
 
     def test_chat_forwards_image_and_requests_confirmation_before_solving(self) -> None:
         fake_client = FakeClient()

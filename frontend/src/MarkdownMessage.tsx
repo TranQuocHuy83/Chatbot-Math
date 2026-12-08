@@ -43,15 +43,41 @@ function splitMessage(content: string): MessagePart[] | null {
   return parts
 }
 
+function normalizeVectorLatex(content: string): string {
+  return content
+    .replace(/\\vec\s*\{\s*([A-Za-z])\s*([A-Za-z])\s*\}/g, '\\overrightarrow{$1$2}')
+    .replace(/\\vec\s*\{\s*([A-Za-z])\s*\}/g, '\\overrightarrow{$1}')
+}
+
+function normalizeCalculationLayout(content: string): string {
+  return content
+    .split(/\r?\n/)
+    .map((line) => {
+      const formulas = Array.from(line.matchAll(/\$([^$\n]+)\$/g), (match) => match[1])
+      const outsideFormula = line.replace(/\$[^$\n]+\$/g, '')
+      if (
+        formulas.length >= 2 &&
+        /^[\s;,.，、:：-]*$/.test(outsideFormula)
+      ) {
+        return formulas
+          .map((formula) => `$$\n${formula.trim()}\n$$`)
+          .join('\n\n')
+      }
+      return line
+    })
+    .join('\n\n')
+}
+
 function MarkdownMessage({ content }: MarkdownMessageProps) {
-  const parts = splitMessage(content)
+  const normalizedContent = normalizeCalculationLayout(normalizeVectorLatex(content))
+  const parts = splitMessage(normalizedContent)
   if (!parts) {
     return (
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
     )
   }

@@ -494,6 +494,7 @@ function App() {
   const [image, setImage] = useState<ImageAttachment | null>(null)
   const [mode, setMode] = useState<ChatMode>(loadChatMode)
   const [loading, setLoading] = useState(false)
+  const [streamingContent, setStreamingContent] = useState('')
   const [practiceLoadingId, setPracticeLoadingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(historyLoad.error)
   const [health, setHealth] = useState<HealthStatus>('checking')
@@ -635,12 +636,16 @@ function App() {
     setInput('')
     setImage(null)
     setLoading(true)
+    setStreamingContent('')
     setSidebarOpen(false)
 
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        },
         body: JSON.stringify({
           message: prompt,
           conversation_id: activeConversation?.conversationId ?? null,
@@ -655,6 +660,81 @@ function App() {
             : {}),
         }),
       })
+      if (!response.ok) {
+        let payload: unknown
+        try {
+          payload = await response.json()
+        } catch {
+          payload = null
+        }
+        throw new Error(getErrorMessage(payload, response.status))
+      }
+
+      if (response.headers.get('content-type')?.includes('text/event-stream')) {
+        if (!response.body) {
+          throw new Error('Máy chủ không hỗ trợ luồng trả lời.')
+        }
+
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let streamedText = ''
+        let conversationId = ''
+        let verified = false
+        let buffer = ''
+
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const events = buffer.split('\n\n')
+          buffer = events.pop() ?? ''
+
+          for (const event of events) {
+            const dataLine = event
+              .split('\n')
+              .find((line) => line.startsWith('data: '))
+            if (!dataLine) continue
+            const payload = JSON.parse(dataLine.slice(6)) as
+              | { type: 'delta'; text: string }
+              | { type: 'done'; conversation_id: string; verified: boolean }
+
+            if (payload.type === 'delta') {
+              streamedText += payload.text
+              setStreamingContent(streamedText)
+            } else {
+              conversationId = payload.conversation_id
+              verified = payload.verified
+            }
+          }
+        }
+
+        if (!streamedText) {
+          throw new Error('Gemini không trả về nội dung văn bản.')
+        }
+
+        const assistantMessage: Message = {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: streamedText,
+          createdAt: new Date().toISOString(),
+          verified,
+        }
+        setStreamingContent('')
+        updateConversations((current) =>
+          current.map((conversation) =>
+            conversation.id === localConversationId
+              ? {
+                  ...conversation,
+                  messages: [...conversation.messages, assistantMessage],
+                  conversationId: conversationId,
+                  updatedAt: assistantMessage.createdAt,
+                }
+              : conversation,
+          ),
+        )
+        return
+      }
+
       let payload: unknown
       try {
         payload = await response.json()
@@ -704,6 +784,7 @@ function App() {
         ),
       )
     } catch (caught) {
+      setStreamingContent('')
       updateConversations((current) =>
         current.flatMap((conversation) => {
           if (conversation.id !== localConversationId) return [conversation]
@@ -1239,11 +1320,19 @@ function App() {
                       <strong>Gia sư Toán</strong>
                       <span className="thinking-label">đang suy nghĩ</span>
                     </div>
-                    <div className="typing-indicator" aria-label="Đang tải">
-                      <span />
-                      <span />
-                      <span />
-                    </div>
+                    {streamingContent ? (
+                      <div className="message-content assistant-content">
+                        <Suspense fallback={<span className="markdown-loading">Đang hiển thị lời giải...</span>}>
+                          <MarkdownMessage content={streamingContent} />
+                        </Suspense>
+                      </div>
+                    ) : (
+                      <div className="typing-indicator" aria-label="Đang tải">
+                        <span />
+                        <span />
+                        <span />
+                      </div>
+                    )}
                   </div>
                 </article>
               )}
