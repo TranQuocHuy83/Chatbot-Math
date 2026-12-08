@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/readex-pro": "^5.3.1",
+    "@fontsource/k2d": "^5.3.1",
     "@types/three": "^0.187.0",
     "function-plot": "^1.26.0",
     "jsxgraph": "^1.14.3",

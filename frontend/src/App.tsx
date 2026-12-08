@@ -13,7 +13,6 @@ import {
   Camera,
   Calculator,
   CircleAlert,
-  GraduationCap,
   Menu,
   MessageCircle,
   Paperclip,
@@ -894,7 +893,7 @@ function App() {
       <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
-            <GraduationCap size={22} strokeWidth={2.2} />
+            <img src="/logo-toi-yeu-toan.png" alt="Logo Tôi yêu Toán học" />
           </div>
           <div className="brand-copy">
             <strong>mathmate</strong>
@@ -1015,7 +1014,7 @@ function App() {
                 <div className="orbit orbit-one" />
                 <div className="orbit orbit-two" />
                 <div className="orbit-core">
-                  <GraduationCap size={32} />
+                  <img src="/logo-toi-yeu-toan.png" alt="Logo Tôi yêu Toán học" />
                 </div>
                 <span className="orbit-sparkle sparkle-one">✦</span>
                 <span className="orbit-sparkle sparkle-two">✧</span>

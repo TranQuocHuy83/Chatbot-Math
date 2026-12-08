@@ -1,7 +1,12 @@
+@import '@fontsource/k2d/latin-700.css';
+@import '@fontsource/k2d/vietnamese-700.css';
+@import '@fontsource/k2d/latin-600.css';
+@import '@fontsource/k2d/vietnamese-600.css';
+
 :root {
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    sans-serif;
+    'Readex Pro Variable', 'Readex Pro', ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -11,7 +16,22 @@
   color: #383746;
   background: #faf9fd;
 
+  --ctu-blue: #1f5ca9;
+  --ctu-cyan: #00afef;
+  --ctu-navy: #10243b;
+  --ctu-blue-soft: #eef6fc;
+  --ctu-blue-border: #c4def4;
   --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.brand-copy strong {
+  font-family: 'K2D', ui-sans-serif, system-ui, sans-serif;
 }
 
 * {
@@ -37,13 +57,13 @@ textarea {
 
 button:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid rgba(124, 106, 221, 0.32);
+  outline: 3px solid rgba(31, 92, 169, 0.32);
   outline-offset: 2px;
 }
 
 ::selection {
-  color: #433a87;
-  background: #e6e1ff;
+  color: #123d70;
+  background: #cceeff;
 }
 
 #root {
