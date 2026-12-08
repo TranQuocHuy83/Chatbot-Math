@@ -688,6 +688,8 @@ function App() {
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const printTitleRef = useRef<HTMLHeadingElement>(null)
+  const printDateRef = useRef<HTMLParagraphElement>(null)
   const activeConversation = conversations.find(
     (conversation) => conversation.id === activeConversationId,
   )
@@ -1349,6 +1351,23 @@ function App() {
 
   const printContent = (messageId?: string) => {
     document.body.dataset.printMode = messageId ? 'answer' : 'conversation'
+    if (printTitleRef.current) {
+      printTitleRef.current.textContent = messageId
+        ? 'Lời giải Toán'
+        : `Cuộc trò chuyện: ${activeConversation?.title ?? 'Gia sư Toán'}`
+    }
+    if (printDateRef.current) {
+      printDateRef.current.textContent = `Ngày xuất: ${new Date().toLocaleString(
+        'vi-VN',
+        {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        },
+      )}`
+    }
     let selectedMessage: HTMLElement | undefined
     if (messageId) {
       selectedMessage = Array.from(
@@ -1466,6 +1485,14 @@ function App() {
       </aside>
 
       <main className="main-panel">
+        <div className="print-header">
+          <img src="/logo-toi-yeu-toan.png" alt="Logo Tôi yêu Toán học" />
+          <div>
+            <p className="print-brand-name">MATHMATE · GIA SƯ TOÁN</p>
+            <h1 ref={printTitleRef}>Lời giải Toán</h1>
+            <p ref={printDateRef} className="print-export-date" />
+          </div>
+        </div>
         <header className="topbar">
           <div className="topbar-left">
             <button

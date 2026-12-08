@@ -301,6 +301,10 @@
     #faf9fd;
 }
 
+.print-header {
+  display: none;
+}
+
 .topbar {
   display: flex;
   height: 70px;
@@ -1238,26 +1242,6 @@
   padding: 6px 0;
 }
 
-.math-copy-button {
-  margin: 0 0 0 6px;
-  padding: 3px 6px;
-  color: #777486;
-  border: 1px solid #e5e2ef;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-  font: inherit;
-  font-size: 8px;
-  line-height: 1.4;
-  vertical-align: middle;
-}
-
-.math-copy-button:hover {
-  color: var(--ctu-blue);
-  border-color: var(--ctu-blue-border);
-  background: var(--ctu-blue-soft);
-}
-
 .visualization-shell {
   margin: 14px 0 18px;
   overflow: hidden;
@@ -1923,7 +1907,8 @@ kbd {
 
 @media print {
   @page {
-    margin: 16mm;
+    size: A4;
+    margin: 17mm 18mm 19mm;
   }
 
   body,
@@ -1938,6 +1923,11 @@ kbd {
     overflow: visible;
     color: #222;
     background: #fff;
+    font-family: 'Readex Pro Variable', 'Segoe UI', Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.65;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .app-shell,
@@ -1951,9 +1941,49 @@ kbd {
   .message-export-actions,
   .top-export-button,
   .message-actions,
-  .practice-offer,
-  .math-copy-button {
+  .practice-offer {
     display: none !important;
+  }
+
+  .print-header {
+    display: flex;
+    align-items: center;
+    gap: 7mm;
+    margin: 0 0 9mm;
+    padding: 0 0 5mm;
+    border-bottom: 1.2pt solid #1f5ca9;
+    break-after: avoid-page;
+    page-break-after: avoid;
+  }
+
+  .print-header img {
+    display: block;
+    width: 23mm;
+    height: 23mm;
+    flex: 0 0 auto;
+    border-radius: 4mm;
+    object-fit: contain;
+  }
+
+  .print-brand-name {
+    margin: 0 0 2mm;
+    color: #1f5ca9;
+    font-size: 8pt;
+    font-weight: 750;
+    letter-spacing: 0.6pt;
+  }
+
+  .print-header h1 {
+    margin: 0;
+    color: #172d45;
+    font-size: 17pt;
+    line-height: 1.3;
+  }
+
+  .print-export-date {
+    margin: 2mm 0 0;
+    color: #666;
+    font-size: 8.5pt;
   }
 
   .chat-area {
@@ -1971,7 +2001,7 @@ kbd {
   }
 
   body[data-print-mode='answer'] .message-row[data-print-selected='true'] {
-    display: flex !important;
+    display: block !important;
   }
 
   body[data-print-mode='answer'] .practice-card {
@@ -1979,19 +2009,62 @@ kbd {
   }
 
   .message-row {
-    break-inside: avoid;
+    display: block;
+    margin: 0 0 6mm;
+    padding: 0 0 4mm;
+    border-bottom: 0.5pt solid #e3e7ec;
+    break-inside: auto;
+    page-break-inside: auto;
     color: #222;
+  }
+
+  .message-avatar {
+    display: none;
+  }
+
+  .message-meta {
+    margin: 0 0 2mm;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .message-meta strong {
+    color: #1f5ca9;
+    font-size: 9pt;
+  }
+
+  .message-meta time {
+    color: #777;
+    font-size: 8pt;
   }
 
   .message-content {
     color: #222;
-    font-size: 11pt;
+    font-size: 10.5pt;
+    line-height: 1.7;
   }
 
   .user-content {
+    display: block;
+    max-width: 100%;
     border: 0;
-    padding: 0;
+    padding: 0 0 0 3mm;
+    border-left: 1.5pt solid #a9c7e4;
     background: transparent;
+  }
+
+  .assistant-content p {
+    margin: 0 0 3mm;
+    orphans: 3;
+    widows: 3;
+  }
+
+  .assistant-content h1,
+  .assistant-content h2,
+  .assistant-content h3 {
+    margin: 5mm 0 2mm;
+    break-after: avoid-page;
+    page-break-after: avoid;
   }
 
   .assistant-content h1,
@@ -2003,5 +2076,28 @@ kbd {
 
   .assistant-content .katex-display {
     overflow: visible;
+    margin: 3mm 0;
+    padding: 2mm 3mm;
+    border-left: 1.5pt solid #b8cfe4;
+    background: #f7fafc;
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+
+  .assistant-content .katex-display > .katex {
+    font-size: 0.95em;
+  }
+
+  .assistant-content blockquote,
+  .assistant-content pre,
+  .assistant-content table,
+  .assistant-content img {
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+
+  .assistant-content li {
+    orphans: 2;
+    widows: 2;
   }
 }
