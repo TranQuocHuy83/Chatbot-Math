@@ -47,6 +47,7 @@ Set-Location ..
    ```dotenv
    GEMINI_API_KEY=khóa_API_của_bạn
    GEMINI_MODEL=gemini-3.5-flash-lite
+   # GEMINI_FALLBACK_MODEL=your-supported-fallback-model
    ```
 
 `.env` nằm cạnh `README.md`. Ứng dụng tự đọc khóa từ file này mỗi khi khởi động, nên không cần dán khóa vào PowerShell mỗi lần. File `.env` đã được `.gitignore` loại trừ: không chia sẻ file này và không đưa nó lên GitHub. File `.env.example` chỉ là mẫu, không chứa khóa thật.
@@ -90,7 +91,7 @@ npm run preview
 
 ## Điều chỉnh model
 
-Backend mặc định dùng `gemini-3.5-flash-lite`. Có thể chọn model khác mà tài khoản Gemini API của bạn hỗ trợ bằng biến môi trường `GEMINI_MODEL` trước khi khởi chạy backend.
+Backend mặc định dùng `gemini-3.5-flash-lite`. Có thể chọn model khác mà tài khoản Gemini API của bạn hỗ trợ bằng biến môi trường `GEMINI_MODEL` trước khi khởi chạy backend. Để tạo đề thi, có thể đặt `GEMINI_FALLBACK_MODEL` thành một model dự phòng được tài khoản hỗ trợ. Khi model chính gặp lỗi 503, backend thử lại một lần rồi gọi model dự phòng tối đa hai lần. Nếu các lần gọi vẫn gặp 503, API trả mã 503 cùng thông báo thân thiện để giao diện cho phép thử lại.
 
 ## Lỗi thường gặp
 

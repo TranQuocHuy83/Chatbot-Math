@@ -354,6 +354,8 @@ function getConversationTitle(message: string): string {
 }
 
 const suggestions: Topic[] = [...topics, quickReview]
+const EXAM_BUSY_MESSAGE =
+  'Dịch vụ tạo đề thi đang quá tải. Vui lòng thử lại sau ít phút.'
 
 function getErrorMessage(payload: unknown, status: number): string {
   if (
@@ -365,6 +367,15 @@ function getErrorMessage(payload: unknown, status: number): string {
     return payload.detail
   }
   return `Yêu cầu chưa thành công (HTTP ${status}). Vui lòng thử lại.`
+}
+
+function isExamBusyError(payload: unknown): boolean {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'error' in payload &&
+    payload.error === 'busy'
+  )
 }
 
 async function requestConversationTitle(firstMessage: string): Promise<string> {
@@ -1204,6 +1215,9 @@ function App() {
       })
       const payload: unknown = await response.json()
       if (!response.ok) {
+        if (isExamBusyError(payload)) {
+          throw new Error(EXAM_BUSY_MESSAGE)
+        }
         throw new Error(getErrorMessage(payload, response.status))
       }
       if (
@@ -2234,6 +2248,16 @@ function App() {
               <div className="error-banner" role="alert">
                 <CircleAlert size={18} />
                 <span>{error}</span>
+                {error === EXAM_BUSY_MESSAGE && (
+                  <button
+                    className="error-retry-button"
+                    type="button"
+                    onClick={() => void startExam()}
+                    disabled={examLoading}
+                  >
+                    {examLoading ? 'Đang thử lại...' : 'Thử lại'}
+                  </button>
+                )}
                 <button
                   className="icon-button"
                   aria-label="Đóng thông báo"

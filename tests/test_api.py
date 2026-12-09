@@ -7,9 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from google.genai.errors import APIError
 
 from backend.api import (
     ConversationTitleResponse,
+    EXAM_BUSY_MESSAGE,
     PracticeSet,
     create_app,
     normalize_calculation_layout,
@@ -51,7 +53,10 @@ class FakeModels:
 
     def generate_content(self, **kwargs):
         self.calls.append(kwargs)
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 class FakeClient:
@@ -585,6 +590,110 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(
             call["config"]["system_instruction"],
             EXAM_SYSTEM_INSTRUCTION,
+        )
+
+    def test_exam_retries_primary_then_uses_fallback_model_on_503(self) -> None:
+        exam_response = SimpleNamespace(
+            parsed={
+                "questions": [
+                    {
+                        "question": "Tính 1 + 1.",
+                        "type": "short_answer",
+                        "options": [],
+                        "answer": "2",
+                        "explanation": "Cộng hai số được 2.",
+                        "difficulty": 1,
+                        "topic": "Đại số",
+                    }
+                    for _ in range(3)
+                ]
+            }
+        )
+        fake_client = FakeClient(
+            model_responses=[
+                APIError(503, {"error": {"status": "UNAVAILABLE"}}),
+                APIError(503, {"error": {"status": "UNAVAILABLE"}}),
+                exam_response,
+            ]
+        )
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GEMINI_API_KEY": "test-key",
+                    "GEMINI_MODEL": "primary-model",
+                    "GEMINI_FALLBACK_MODEL": "fallback-model",
+                },
+            ),
+            patch("backend.api.genai.Client", return_value=fake_client),
+            patch("backend.api.time.sleep"),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/exam",
+                    json={
+                        "topic": "Đại số",
+                        "question_count": 3,
+                        "time_minutes": 10,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [call["model"] for call in fake_client.models.calls],
+            ["primary-model", "primary-model", "fallback-model"],
+        )
+
+    def test_exam_returns_friendly_busy_error_after_all_models_return_503(self) -> None:
+        api_errors = [
+            APIError(
+                503,
+                {
+                    "error": {
+                        "code": 503,
+                        "message": "Provider is busy.",
+                        "status": "UNAVAILABLE",
+                    }
+                },
+            )
+            for _ in range(4)
+        ]
+        fake_client = FakeClient(model_responses=api_errors)
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GEMINI_API_KEY": "test-key",
+                    "GEMINI_MODEL": "primary-model",
+                    "GEMINI_FALLBACK_MODEL": "fallback-model",
+                },
+            ),
+            patch("backend.api.genai.Client", return_value=fake_client),
+            patch("backend.api.time.sleep"),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/exam",
+                    json={
+                        "topic": "Đại số",
+                        "question_count": 3,
+                        "time_minutes": 10,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"error": "busy", "message": EXAM_BUSY_MESSAGE},
+        )
+        self.assertEqual(
+            [call["model"] for call in fake_client.models.calls],
+            [
+                "primary-model",
+                "primary-model",
+                "fallback-model",
+                "fallback-model",
+            ],
         )
 
     def test_practice_generates_three_structured_question_types(self) -> None:

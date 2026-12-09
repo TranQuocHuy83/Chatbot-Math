@@ -3,12 +3,13 @@ import json
 import os
 import re
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from google import genai
 from google.genai.errors import APIError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -26,6 +27,8 @@ from backend.prompts import (
 )
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+EXAM_BUSY_MESSAGE = "Dịch vụ tạo đề thi đang quá tải. Vui lòng thử lại sau ít phút."
+MODEL_RETRY_DELAY_SECONDS = 1
 MAX_IMAGE_BYTES = 5_000_000
 MAX_TOOL_ROUNDS = 3
 
@@ -409,12 +412,42 @@ def _function_call_steps(reply: Any) -> list[Any]:
     ]
 
 
+def generate_exam_content(
+    client: Any,
+    primary_model: str,
+    fallback_model: str | None,
+    contents: str,
+    config: dict[str, Any],
+) -> Any:
+    models = [primary_model]
+    if fallback_model and fallback_model != primary_model:
+        models.append(fallback_model)
+
+    for model_index, model in enumerate(models):
+        for attempt in range(2):
+            try:
+                return client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+            except APIError as exc:
+                if exc.code != 503 or (
+                    attempt == 1 and model_index == len(models) - 1
+                ):
+                    raise
+                time.sleep(MODEL_RETRY_DELAY_SECONDS)
+
+    raise RuntimeError("Không thể tạo đề thi với các model đã cấu hình.")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     load_project_env()
     api_key = os.getenv("GEMINI_API_KEY")
     app.state.gemini_client = genai.Client(api_key=api_key) if api_key else None
     app.state.model = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
+    app.state.fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or None
     try:
         yield
     finally:
@@ -626,7 +659,7 @@ def create_app() -> FastAPI:
             ) from exc
 
     @application.post("/api/exam", response_model=ExamSet)
-    def create_exam(body: ExamRequest, request: Request) -> ExamSet:
+    def create_exam(body: ExamRequest, request: Request) -> ExamSet | JSONResponse:
         client = request.app.state.gemini_client
         if client is None:
             raise HTTPException(
@@ -635,8 +668,10 @@ def create_app() -> FastAPI:
             )
 
         try:
-            response = client.models.generate_content(
-                model=request.app.state.model,
+            response = generate_exam_content(
+                client=client,
+                primary_model=request.app.state.model,
+                fallback_model=request.app.state.fallback_model,
                 contents=(
                     f"Chủ đề thi thử: {body.topic}\n"
                     f"Số câu: {body.question_count}\n"
@@ -650,6 +685,11 @@ def create_app() -> FastAPI:
                 },
             )
         except APIError as exc:
+            if exc.code == 503:
+                return JSONResponse(
+                    status_code=503,
+                    content={"error": "busy", "message": EXAM_BUSY_MESSAGE},
+                )
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
         if response.parsed is None:

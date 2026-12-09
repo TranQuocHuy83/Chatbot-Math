@@ -1847,6 +1847,23 @@ kbd {
   color: #a36860;
 }
 
+.error-retry-button {
+  padding: 5px 9px;
+  color: #8f514a;
+  border: 1px solid #e8c6bf;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.error-retry-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 .setup-hint {
   color: #806541;
   border-color: #f0e2c6;
