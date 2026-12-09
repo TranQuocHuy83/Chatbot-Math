@@ -638,7 +638,14 @@ function ExamCard({
           <strong>Thi thử: {exam.topic}</strong>
           <span>{exam.questions.length} câu</span>
         </div>
-        {!exam.submitted ? (
+        {exam.submitted && (
+          <span className="practice-score" role="status">
+            {score} / {exam.questions.length} điểm
+          </span>
+        )}
+      </div>
+      {!exam.submitted && (
+        <div className="exam-timer-dock">
           <span
             className={`exam-timer ${exam.remainingSeconds <= 60 ? 'exam-timer-danger' : ''}`}
             role="timer"
@@ -646,12 +653,8 @@ function ExamCard({
           >
             {timeText}
           </span>
-        ) : (
-          <span className="practice-score" role="status">
-            {score} / {exam.questions.length} điểm
-          </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {exam.questions.map((question, index) => {
         const answer = exam.answers[index]

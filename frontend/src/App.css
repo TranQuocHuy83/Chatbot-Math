@@ -888,6 +888,16 @@
   font-size: 9px;
 }
 
+.exam-timer-dock {
+  position: sticky;
+  top: 10px;
+  z-index: 4;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+  pointer-events: none;
+}
+
 .exam-timer {
   min-width: 72px;
   padding: 7px 9px;
@@ -899,6 +909,7 @@
   font-size: 12px;
   font-weight: 800;
   text-align: center;
+  box-shadow: 0 3px 12px rgba(31, 92, 169, 0.12);
 }
 
 .exam-timer-danger {
