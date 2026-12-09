@@ -36,6 +36,20 @@ import { answersEquivalent } from './practice'
 
 const MarkdownMessage = lazy(() => import('./MarkdownMessage'))
 
+function AIText({
+  content,
+  inline = false,
+}: {
+  content: string
+  inline?: boolean
+}) {
+  return (
+    <Suspense fallback={<span className="markdown-loading">Đang hiển thị...</span>}>
+      <MarkdownMessage content={content} inline={inline} />
+    </Suspense>
+  )
+}
+
 type Message = {
   id: string
   role: 'user' | 'assistant'
@@ -478,7 +492,12 @@ function PracticeCard({
       <div className="practice-card-heading">
         <div>
           <strong>Luyện tập tương tự</strong>
-          <span>3 câu · {practice.questions[0].topic}</span>
+          <span>
+            <AIText
+              content={`3 câu · ${practice.questions[0].topic}`}
+              inline
+            />
+          </span>
         </div>
         {practice.submitted && (
           <span className="practice-score" role="status">
@@ -503,7 +522,9 @@ function PracticeCard({
               Câu {index + 1} · {typeNames[question.type]} · Mức độ{' '}
               {question.difficulty}/3
             </legend>
-            <p className="practice-question-text">{question.question}</p>
+            <div className="practice-question-text">
+              <AIText content={question.question} />
+            </div>
             {question.type === 'short_answer' ? (
               <input
                 className="practice-short-answer"
@@ -529,10 +550,11 @@ function PracticeCard({
                         checked={answer === value}
                         onChange={() => onAnswerChange(index, value)}
                       />
-                      <span>
-                        {question.type === 'mcq' ? `${value}. ` : ''}
-                        {option}
-                      </span>
+                      <div className="practice-option-text">
+                        <AIText
+                          content={`${question.type === 'mcq' ? `${value}. ` : ''}${option}`}
+                        />
+                      </div>
                     </label>
                   )
                 })}
@@ -544,8 +566,12 @@ function PracticeCard({
                   <strong className="answer-correct-message">Đáp án đúng</strong>
                 ) : (
                   <>
-                    <strong>Chưa đúng. Đáp án: {question.answer}</strong>
-                    <p>{question.explanation}</p>
+                    <strong>
+                      Chưa đúng. Đáp án: <AIText content={question.answer} inline />
+                    </strong>
+                    <div className="practice-explanation">
+                      <AIText content={question.explanation} />
+                    </div>
                   </>
                 )}
               </div>
@@ -633,7 +659,9 @@ function ExamCard({
               Câu {index + 1} · {typeNames[question.type]} · Mức độ{' '}
               {question.difficulty}/3
             </legend>
-            <p className="practice-question-text">{question.question}</p>
+            <div className="practice-question-text">
+              <AIText content={question.question} />
+            </div>
             {question.type === 'short_answer' ? (
               <input
                 className="practice-short-answer"
@@ -659,10 +687,11 @@ function ExamCard({
                         checked={answer === value}
                         onChange={() => onAnswerChange(index, value)}
                       />
-                      <span>
-                        {question.type === 'mcq' ? `${value}. ` : ''}
-                        {option}
-                      </span>
+                      <div className="practice-option-text">
+                        <AIText
+                          content={`${question.type === 'mcq' ? `${value}. ` : ''}${option}`}
+                        />
+                      </div>
                     </label>
                   )
                 })}
@@ -674,8 +703,13 @@ function ExamCard({
                   <strong className="answer-correct-message">Đáp án đúng</strong>
                 ) : (
                   <>
-                    <strong>Chưa đúng. Đáp án đúng: {question.answer}</strong>
-                    <p>{question.explanation}</p>
+                    <strong>
+                      Chưa đúng. Đáp án đúng:{' '}
+                      <AIText content={question.answer} inline />
+                    </strong>
+                    <div className="practice-explanation">
+                      <AIText content={question.explanation} />
+                    </div>
                   </>
                 )}
               </div>
@@ -1708,7 +1742,9 @@ function App() {
                         title={conversation.title}
                       >
                         <MessageCircle size={15} />
-                        <span>{conversation.title}</span>
+                        <span>
+                          <AIText content={conversation.title} inline />
+                        </span>
                         {conversation.pinned && (
                           <Pin
                             className="history-pinned-icon"

@@ -13,7 +13,10 @@ from backend.api import (
     PracticeSet,
     create_app,
     normalize_calculation_layout,
+    normalize_deep,
+    normalize_math,
     normalize_vector_latex,
+    repair_json_math_escapes,
 )
 from backend.config import load_project_env
 from backend.math_tools import MATH_TOOL_DEFINITIONS
@@ -23,6 +26,7 @@ from backend.prompts import (
     HINT_SYSTEM_INSTRUCTION,
     IMAGE_READING_SYSTEM_INSTRUCTION,
     MATH_TOOL_INSTRUCTION,
+    MATH_FORMAT_INSTRUCTION,
     PRACTICE_SYSTEM_INSTRUCTION,
     SYSTEM_INSTRUCTION,
 )
@@ -60,6 +64,37 @@ class FakeClient:
 
 
 class ChatApiTests(unittest.TestCase):
+    def test_math_format_instruction_requires_json_escaped_latex(self) -> None:
+        self.assertIn(r"\frac{a}{b}", MATH_FORMAT_INSTRUCTION)
+        self.assertIn(r"\\ trong chuỗi JSON", MATH_FORMAT_INSTRUCTION)
+        self.assertIn("Ngay cả bên trong $...$", MATH_FORMAT_INSTRUCTION)
+
+    def test_repair_json_math_escapes_in_nested_model_output(self) -> None:
+        parsed = {
+            "questions": [
+                {
+                    "question": "\tfrac{a}{b}",
+                    "explanation": "\frac{a}{b} \neq c",
+                }
+            ]
+        }
+
+        self.assertEqual(
+            repair_json_math_escapes(parsed),
+            {
+                "questions": [
+                    {
+                        "question": r"\tfrac{a}{b}",
+                        "explanation": r"\frac{a}{b} \neq c",
+                    }
+                ]
+            },
+        )
+
+    def test_rejects_unrecognized_json_control_characters(self) -> None:
+        with self.assertRaises(ValueError):
+            repair_json_math_escapes({"question": "bad\tvalue"})
+
     def test_normalize_vector_latex_replaces_vec_with_overrightarrow(self) -> None:
         self.assertEqual(
             normalize_vector_latex(r"Vectơ $\vec{AB}$ và \vec{u}."),
@@ -72,6 +107,59 @@ class ChatApiTests(unittest.TestCase):
                 "$x_A=1+1$ $y_A=1$ $z_A=1$"
             ),
             "$$\nx_A=1+1\n$$\n\n$$\ny_A=1\n$$\n\n$$\nz_A=1\n$$",
+        )
+        code = "```text\n$x$ $y$\n```"
+        self.assertEqual(normalize_calculation_layout(code), code)
+
+    def test_normalize_math_fixes_formula_content_and_preserves_code(self) -> None:
+        self.assertEqual(
+            normalize_math(r"$2x²-3x-5 /= 0$"),
+            "$2x^{2}-3x-5 ≠ 0$",
+        )
+        self.assertEqual(
+            normalize_math(r"a /= b; x^2; x²; c <= d; e >= f"),
+            "$a ≠ b$; $x^{2}$; $x^{2}$; $c ≤ d$; $e ≥ f$",
+        )
+        normalized_plain_equation = normalize_math("2x² - 3x - 5 /= 0")
+        self.assertIn("≠", normalized_plain_equation)
+        self.assertNotIn("/=", normalized_plain_equation)
+        self.assertNotIn(r"\neq", normalized_plain_equation)
+        self.assertEqual(
+            normalize_math(r"$a \neq b, a \leq c, d \geq e$"),
+            "$a ≠ b, a ≤ c, d ≥ e$",
+        )
+        set_notation = r"$x \in \mathbb{R} \setminus \left\{ -1, \frac{5}{2} \right\}$"
+        self.assertEqual(normalize_math(set_notation), set_notation)
+        plain_set_notation = normalize_math(
+            r"x \in \mathbb{R} \setminus \left\{ -1, \frac{5}{2} \right\}"
+        )
+        self.assertIn(r"\left\{", plain_set_notation)
+        self.assertNotIn("≤ft", plain_set_notation)
+        code = "```text\nx^2 /=\n``` and `x² /=`"
+        self.assertEqual(normalize_math(code), code)
+
+    def test_normalize_deep_skips_short_answer_values(self) -> None:
+        self.assertEqual(
+            normalize_deep(
+                {
+                    "questions": [
+                        {
+                            "question": r"$x² /= 4$",
+                            "options": [r"a <= b"],
+                            "answer": "2*x + 2",
+                        }
+                    ]
+                }
+            ),
+            {
+                "questions": [
+                    {
+                        "question": "$x^{2} ≠ 4$",
+                        "options": ["$a ≤ b$"],
+                        "answer": "2*x + 2",
+                    }
+                ]
+            },
         )
 
     def test_load_project_env_reads_env_file_without_overriding_existing_values(self) -> None:
@@ -158,7 +246,10 @@ class ChatApiTests(unittest.TestCase):
             [
                 SimpleNamespace(
                     id="stream-interaction",
-                    output_text=r"Vectơ $\vec{AB}$ có độ dài 5.",
+                    output_text=(
+                        r"Vectơ $\vec{AB}$; "
+                        r"$2x²-3x-5 /= 0$ có độ dài 5."
+                    ),
                 )
             ]
         )
@@ -181,10 +272,18 @@ class ChatApiTests(unittest.TestCase):
             if line.startswith("data: ") and json.loads(line[6:]).get("type") == "delta"
         )
         self.assertIn(r"\overrightarrow{AB}", streamed_answer)
+        self.assertIn("$2x^{2}-3x-5 ≠ 0$", streamed_answer)
         self.assertIn('"type": "done"', response.text)
 
     def test_chat_forwards_image_and_requests_confirmation_before_solving(self) -> None:
-        fake_client = FakeClient()
+        fake_client = FakeClient(
+            [
+                SimpleNamespace(
+                    id="image-interaction",
+                    output_text=r"Mình đọc được $2x²-3x-5 /= 0$.",
+                )
+            ]
+        )
         image_data = "aGVsbG8="
         with (
             patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
@@ -204,6 +303,10 @@ class ChatApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
+            response.json()["answer"],
+            "Mình đọc được $2x^{2}-3x-5 ≠ 0$.",
+        )
+        self.assertEqual(
             fake_client.interactions.calls[0]["input"],
             [
                 {"type": "text", "text": "Đọc đề trong ảnh"},
@@ -217,6 +320,10 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(
             fake_client.interactions.calls[0]["system_instruction"],
             IMAGE_READING_SYSTEM_INSTRUCTION,
+        )
+        self.assertIn(
+            MATH_FORMAT_INSTRUCTION,
+            fake_client.interactions.calls[0]["system_instruction"],
         )
         self.assertNotIn("tools", fake_client.interactions.calls[0])
 
@@ -422,7 +529,7 @@ class ChatApiTests(unittest.TestCase):
     def test_exam_generates_requested_number_of_questions(self) -> None:
         questions = [
             {
-                "question": "Giải phương trình x + 1 = 3.",
+                "question": r"Giải phương trình $x² /= 4$.",
                 "type": "short_answer",
                 "options": [],
                 "answer": "2",
@@ -468,6 +575,10 @@ class ChatApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["questions"]), 3)
+        self.assertEqual(
+            response.json()["questions"][0]["question"],
+            "Giải phương trình $x^{2} ≠ 4$.",
+        )
         call = fake_client.models.calls[0]
         self.assertIn("Chủ đề thi thử: Đại số", call["contents"])
         self.assertIn("Số câu: 3", call["contents"])
@@ -479,9 +590,9 @@ class ChatApiTests(unittest.TestCase):
     def test_practice_generates_three_structured_question_types(self) -> None:
         questions = [
             {
-                "question": "Tính 2 + 3.",
+                "question": r"Tính $x² /= 4$.",
                 "type": "mcq",
-                "options": ["4", "5", "6", "7"],
+                "options": [r"$x² /= 4$", "5", "6", "7"],
                 "answer": "B",
                 "explanation": "2 + 3 = 5.",
                 "difficulty": 1,
@@ -528,6 +639,14 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(
             [question["type"] for question in response.json()["questions"]],
             ["mcq", "true_false", "short_answer"],
+        )
+        self.assertEqual(
+            response.json()["questions"][0]["question"],
+            "Tính $x^{2} ≠ 4$.",
+        )
+        self.assertEqual(
+            response.json()["questions"][0]["options"][0],
+            "$x^{2} ≠ 4$",
         )
         generation_call = fake_client.models.calls[0]
         self.assertEqual(generation_call["model"], "gemini-3.5-flash-lite")

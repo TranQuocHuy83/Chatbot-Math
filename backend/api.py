@@ -179,8 +179,22 @@ class ExamSet(BaseModel):
     questions: list[PracticeQuestion] = Field(min_length=3, max_length=10)
 
 
+_MATH_SEGMENTS = re.compile(
+    r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\))"
+)
+_SUPERSCRIPTS = {"²": "2", "³": "3", "⁴": "4"}
+_MATH_ATOM = (
+    r"(?:\([^()\n]*\)|[A-Za-z0-9]+)"
+    r"(?:\^\{[^{}\n]+\}|\^-?\d+|\^[A-Za-z])?"
+)
+_MATH_RELATION = re.compile(
+    rf"(?<![A-Za-z0-9_$])({_MATH_ATOM})\s*"
+    r"(<=>|=\/=|\/=|!=|<=|>=|≠|≤|≥|\\Leftrightarrow|\\neq|\\ne|\\leq|\\le|\\geq|\\ge)(?![A-Za-z])"
+    rf"\s*({_MATH_ATOM})(?![A-Za-z0-9])"
+)
+
+
 def normalize_vector_latex(text: str) -> str:
-    """Keep directed-segment notation on top of the segment in LaTeX."""
     text = re.sub(
         r"\\vec\s*\{\s*([A-Za-z])\s*([A-Za-z])\s*\}",
         r"\\overrightarrow{\1\2}",
@@ -194,10 +208,155 @@ def normalize_vector_latex(text: str) -> str:
     return text
 
 
+def _normalize_formula_content(text: str) -> str:
+    text = normalize_vector_latex(text)
+    text = re.sub(
+        r"\s*(?:<=>|\\Leftrightarrow(?![A-Za-z])|⇔)\s*",
+        lambda _: " ⇔ ",
+        text,
+    )
+    text = re.sub(
+        r"\s*(?:=\/=|\/=|!=|\\neq(?![A-Za-z])|\\ne(?![A-Za-z])|≠)\s*",
+        lambda _: " ≠ ",
+        text,
+    )
+    text = re.sub(
+        r"\s*(?:<=|\\leq(?![A-Za-z])|\\le(?![A-Za-z])|≤)\s*",
+        lambda _: " ≤ ",
+        text,
+    )
+    text = re.sub(
+        r"\s*(?:>=|\\geq(?![A-Za-z])|\\ge(?![A-Za-z])|≥)\s*",
+        lambda _: " ≥ ",
+        text,
+    )
+    return re.sub(
+        r"([A-Za-z0-9)])([²³⁴]+)",
+        lambda match: (
+            f"{match.group(1)}^{{"
+            f"{''.join(_SUPERSCRIPTS[digit] for digit in match.group(2))}}}"
+        ),
+        text,
+    )
+
+
+def _normalize_plain_math(text: str) -> str:
+    text = normalize_vector_latex(text)
+
+    def replace_relation(match: re.Match[str]) -> str:
+        operator = match.group(2)
+        if operator in {"<=>", r"\Leftrightarrow"}:
+            relation_symbol = "⇔"
+        elif operator in {"/=", "=/=", "!=", "≠", r"\neq", r"\ne"}:
+            relation_symbol = "≠"
+        elif operator in {"<=", "≤", r"\leq", r"\le"}:
+            relation_symbol = "≤"
+        else:
+            relation_symbol = "≥"
+        return f"${match.group(1)} {relation_symbol} {match.group(3)}$"
+
+    text = _MATH_RELATION.sub(replace_relation, text)
+    text = re.sub(
+        r"=\/=|\/=|!=|<=|>=|<=>|≠|≤|≥|"
+        r"\\(?:Leftrightarrow|neq|ne|leq|le|geq|ge)(?![A-Za-z])",
+        lambda match: {
+            "<=>": "⇔",
+            r"\Leftrightarrow": "⇔",
+            "<=": "≤",
+            "≤": "≤",
+            r"\leq": "≤",
+            r"\le": "≤",
+            ">=": "≥",
+            "≥": "≥",
+            r"\geq": "≥",
+            r"\ge": "≥",
+        }.get(match.group(0), "≠"),
+        text,
+    )
+
+    def replace_power(match: re.Match[str]) -> str:
+        exponent = match.group(2)
+        if not exponent.startswith("{"):
+            exponent = f"{{{exponent}}}"
+        return f"${match.group(1)}^{exponent}$"
+
+    text = re.sub(
+        r"(?<![A-Za-z0-9_$])(\([^()\n]+\)|[A-Za-z0-9]+)\^"
+        r"(\{[^}]+\}|-?\d+|[A-Za-z])(?![A-Za-z0-9])",
+        replace_power,
+        text,
+    )
+    return re.sub(
+        r"(?<![A-Za-z0-9_$])([A-Za-z0-9)])([²³⁴]+)",
+        lambda match: (
+            f"${match.group(1)}^{{"
+            f"{''.join(_SUPERSCRIPTS[digit] for digit in match.group(2))}}}$"
+        ),
+        text,
+    )
+
+
+def normalize_math(text: str) -> str:
+    normalized: list[str] = []
+    cursor = 0
+    for match in _MATH_SEGMENTS.finditer(text):
+        normalized.append(_normalize_plain_math(text[cursor:match.start()]))
+        segment = match.group(0)
+        if segment.startswith(("```", "~~~", "`")):
+            normalized.append(segment)
+        elif segment.startswith(r"\(") and segment.endswith(r"\)"):
+            normalized.append(
+                f"${_normalize_formula_content(segment[2:-2])}$"
+            )
+        elif segment.startswith(r"\[") and segment.endswith(r"\]"):
+            normalized.append(
+                f"$${_normalize_formula_content(segment[2:-2])}$$"
+            )
+        elif segment.startswith("$$"):
+            normalized.append(
+                f"$${_normalize_formula_content(segment[2:-2])}$$"
+            )
+        else:
+            normalized.append(
+                f"${_normalize_formula_content(segment[1:-1])}$"
+            )
+        cursor = match.end()
+    normalized.append(_normalize_plain_math(text[cursor:]))
+    return "".join(normalized)
+
+
+def normalize_deep(value: Any, skip: tuple[str, ...] = ("answer",)) -> Any:
+    if isinstance(value, str):
+        return normalize_math(value)
+    if isinstance(value, list):
+        return [normalize_deep(item, skip) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: item if key in skip else normalize_deep(item, skip)
+            for key, item in value.items()
+        }
+    return value
+
+
 def normalize_calculation_layout(text: str) -> str:
     """Put formula-only lines containing multiple inline calculations on separate display lines."""
-    normalized_lines: list[str] = []
+    normalized_lines: list[tuple[str, bool]] = []
+    fence_marker: str | None = None
     for line in text.splitlines():
+        fence = re.match(r"^\s*(```+|~~~+)", line)
+        if fence_marker is not None:
+            normalized_lines.append((line, True))
+            if (
+                fence
+                and fence.group(1)[0] == fence_marker[0]
+                and len(fence.group(1)) >= len(fence_marker)
+            ):
+                fence_marker = None
+            continue
+        if fence:
+            fence_marker = fence.group(1)
+            normalized_lines.append((line, True))
+            continue
         formulas = re.findall(r"\$([^$\n]+)\$", line)
         outside_formula = re.sub(r"\$[^$\n]+\$", "", line)
         if (
@@ -205,11 +364,40 @@ def normalize_calculation_layout(text: str) -> str:
             and re.fullmatch(r"[\s;,.，、:：-]*", outside_formula)
         ):
             normalized_lines.extend(
-                f"$$\n{formula.strip()}\n$$" for formula in formulas
+                (f"$$\n{formula.strip()}\n$$", False) for formula in formulas
             )
         else:
-            normalized_lines.append(line)
-    return "\n\n".join(normalized_lines)
+            normalized_lines.append((line, False))
+    if not normalized_lines:
+        return ""
+    result = [normalized_lines[0][0]]
+    for (_, previous_in_code), (current, current_in_code) in zip(
+        normalized_lines, normalized_lines[1:]
+    ):
+        result.append("\n" if previous_in_code and current_in_code else "\n\n")
+        result.append(current)
+    return "".join(result)
+
+
+def repair_json_math_escapes(value: Any) -> Any:
+    if isinstance(value, str):
+        repaired = (
+            value.replace("\tfrac", r"\tfrac")
+            .replace("\ttext", r"\text")
+            .replace("\frac", r"\frac")
+            .replace("\neq", r"\neq")
+        )
+        if "\t" in repaired or "\f" in repaired:
+            raise ValueError("Gemini trả về ký tự điều khiển trong chuỗi JSON.")
+        return repaired
+    if isinstance(value, list):
+        return [repair_json_math_escapes(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: repair_json_math_escapes(item)
+            for key, item in value.items()
+        }
+    return value
 
 
 def _function_call_steps(reply: Any) -> list[Any]:
@@ -354,9 +542,7 @@ def create_app() -> FastAPI:
                 detail="Gemini không trả về nội dung văn bản.",
             )
 
-        answer = normalize_calculation_layout(
-            normalize_vector_latex(reply.output_text)
-        )
+        answer = normalize_calculation_layout(normalize_math(reply.output_text))
         chat_response = ChatResponse(
             answer=answer,
             conversation_id=reply.id,
@@ -430,7 +616,9 @@ def create_app() -> FastAPI:
                 detail="Gemini không trả về tiêu đề đúng cấu trúc.",
             )
         try:
-            return ConversationTitleResponse.model_validate(response.parsed)
+            return ConversationTitleResponse.model_validate(
+                repair_json_math_escapes(response.parsed)
+            )
         except (TypeError, ValueError) as exc:
             raise HTTPException(
                 status_code=502,
@@ -470,7 +658,10 @@ def create_app() -> FastAPI:
                 detail="Gemini không trả về đề thi đúng cấu trúc.",
             )
         try:
-            exam = ExamSet.model_validate(response.parsed)
+            parsed_exam = normalize_deep(
+                repair_json_math_escapes(response.parsed)
+            )
+            exam = ExamSet.model_validate(parsed_exam)
             if len(exam.questions) != body.question_count:
                 raise ValueError("Số câu đề thi không khớp với yêu cầu.")
             return exam
@@ -512,7 +703,10 @@ def create_app() -> FastAPI:
                 detail="Gemini không trả về bộ câu hỏi đúng cấu trúc.",
             )
         try:
-            return PracticeSet.model_validate(response.parsed)
+            parsed_practice = normalize_deep(
+                repair_json_math_escapes(response.parsed)
+            )
+            return PracticeSet.model_validate(parsed_practice)
         except (TypeError, ValueError) as exc:
             raise HTTPException(
                 status_code=502,

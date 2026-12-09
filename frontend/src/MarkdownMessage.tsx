@@ -1,13 +1,16 @@
 import { Fragment, Suspense, lazy } from 'react'
+import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
+import { normalizeMath } from './mathNormalization'
 import { parseVisualizationJson } from './visualizations'
 
 type MarkdownMessageProps = {
   content: string
+  inline?: boolean
 }
 
 const InteractiveVisualization = lazy(() => import('./InteractiveVisualization'))
@@ -43,39 +46,56 @@ function splitMessage(content: string): MessagePart[] | null {
   return parts
 }
 
-function normalizeVectorLatex(content: string): string {
-  return content
-    .replace(/\\vec\s*\{\s*([A-Za-z])\s*([A-Za-z])\s*\}/g, '\\overrightarrow{$1$2}')
-    .replace(/\\vec\s*\{\s*([A-Za-z])\s*\}/g, '\\overrightarrow{$1}')
-}
-
 function normalizeCalculationLayout(content: string): string {
-  return content
-    .split(/\r?\n/)
-    .map((line) => {
-      const formulas = Array.from(line.matchAll(/\$([^$\n]+)\$/g), (match) => match[1])
-      const outsideFormula = line.replace(/\$[^$\n]+\$/g, '')
+  let fenceMarker: string | null = null
+  const normalizedLines: Array<{ text: string; inCode: boolean }> = []
+  for (const line of content.split(/\r?\n/)) {
+    const fence = /^\s*(```+|~~~+)/.exec(line)?.[1]
+    if (fenceMarker) {
+      normalizedLines.push({ text: line, inCode: true })
       if (
-        formulas.length >= 2 &&
-        /^[\s;,.，、:：-]*$/.test(outsideFormula)
+        fence &&
+        fence[0] === fenceMarker[0] &&
+        fence.length >= fenceMarker.length
       ) {
-        return formulas
-          .map((formula) => `$$\n${formula.trim()}\n$$`)
-          .join('\n\n')
+        fenceMarker = null
       }
-      return line
+      continue
+    }
+    if (fence) {
+      fenceMarker = fence
+      normalizedLines.push({ text: line, inCode: true })
+      continue
+    }
+    const formulas = Array.from(line.matchAll(/\$([^$\n]+)\$/g), (match) => match[1])
+    const outsideFormula = line.replace(/\$[^$\n]+\$/g, '')
+    const text =
+      formulas.length >= 2 && /^[\s;,.，、:：-]*$/.test(outsideFormula)
+        ? formulas.map((formula) => `$$\n${formula.trim()}\n$$`).join('\n\n')
+        : line
+    normalizedLines.push({ text, inCode: false })
+  }
+  return normalizedLines
+    .map((line, index) => {
+      if (index === 0) return line.text
+      const previous = normalizedLines[index - 1]
+      return `${previous.inCode && line.inCode ? '\n' : '\n\n'}${line.text}`
     })
-    .join('\n\n')
+    .join('')
 }
 
-function MarkdownMessage({ content }: MarkdownMessageProps) {
-  const normalizedContent = normalizeCalculationLayout(normalizeVectorLatex(content))
+function MarkdownMessage({ content, inline = false }: MarkdownMessageProps) {
+  const normalizedContent = normalizeCalculationLayout(normalizeMath(content))
+  const components = inline
+    ? { p: ({ children }: { children?: ReactNode }) => <>{children}</> }
+    : undefined
   const parts = splitMessage(normalizedContent)
   if (!parts) {
     return (
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
+        components={components}
       >
         {normalizedContent}
       </ReactMarkdown>
@@ -90,6 +110,7 @@ function MarkdownMessage({ content }: MarkdownMessageProps) {
             <ReactMarkdown
               remarkPlugins={[remarkGfm, remarkMath]}
               rehypePlugins={[rehypeKatex]}
+              components={components}
             >
               {part.content}
             </ReactMarkdown>

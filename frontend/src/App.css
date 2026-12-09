@@ -1186,6 +1186,24 @@
   white-space: pre-wrap;
 }
 
+.practice-question-text p,
+.practice-option-text p,
+.practice-explanation p {
+  margin: 0;
+}
+
+.practice-option-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.practice-question-text .katex-display,
+.practice-option-text .katex-display,
+.practice-explanation .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 .practice-options {
   display: grid;
   gap: 6px;
@@ -1398,6 +1416,11 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 6px 0;
+}
+
+.assistant-content .katex .sizing.reset-size6.size3,
+.practice-card .katex .sizing.reset-size6.size3 {
+  font-size: 0.7em;
 }
 
 .visualization-shell {
