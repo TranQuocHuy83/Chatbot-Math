@@ -112,6 +112,7 @@ EXAM_SYSTEM_INSTRUCTION = (
     r"""
 Bạn là Gia sư Toán tạo đề thi thử theo chủ đề, số câu và mức độ phù hợp.
 - Tạo đúng số câu trong yêu cầu.
+- Đề thi có thể có từ 3 đến 30 câu.
 - Bài thi có thể gồm trắc nghiệm nhiều lựa chọn, đúng/sai và trả lời ngắn.
 - mcq có đúng 4 phương án trong options và answer là chữ cái A-D.
 - true_false có options chính xác là ["Đúng", "Sai"] và answer là "Đúng" hoặc "Sai".

@@ -592,6 +592,57 @@ class ChatApiTests(unittest.TestCase):
             EXAM_SYSTEM_INSTRUCTION,
         )
 
+    def test_exam_accepts_thirty_questions_and_rejects_more(self) -> None:
+        questions = [
+            {
+                "question": f"Tính {index} + 1.",
+                "type": "short_answer",
+                "options": [],
+                "answer": str(index + 1),
+                "explanation": "Cộng hai số được kết quả tương ứng.",
+                "difficulty": 1,
+                "topic": "Đại số",
+            }
+            for index in range(30)
+        ]
+        fake_client = FakeClient(
+            model_responses=[SimpleNamespace(parsed={"questions": questions})]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/exam",
+                    json={
+                        "topic": "Đại số",
+                        "question_count": 30,
+                        "time_minutes": 60,
+                    },
+                )
+                too_many_questions_response = client.post(
+                    "/api/exam",
+                    json={
+                        "topic": "Đại số",
+                        "question_count": 31,
+                        "time_minutes": 60,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["questions"]), 30)
+        self.assertEqual(too_many_questions_response.status_code, 422)
+        self.assertEqual(len(fake_client.models.calls), 1)
+        generation_schema = fake_client.models.calls[0]["config"][
+            "response_json_schema"
+        ]
+        questions_schema = generation_schema["properties"]["questions"]
+        question_schema = questions_schema["items"]
+        self.assertNotIn("maxItems", questions_schema)
+        self.assertNotIn("maxLength", question_schema["properties"]["question"])
+        self.assertNotIn("minimum", question_schema["properties"]["difficulty"])
+
     def test_exam_retries_primary_then_uses_fallback_model_on_503(self) -> None:
         exam_response = SimpleNamespace(
             parsed={

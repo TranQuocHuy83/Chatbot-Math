@@ -16,6 +16,7 @@ import {
   Calculator,
   Check,
   CircleAlert,
+  Flag,
   Menu,
   MessageCircle,
   Paperclip,
@@ -80,6 +81,7 @@ type ExamSession = {
   topic: string
   questions: PracticeQuestion[]
   answers: string[]
+  flaggedQuestions: boolean[]
   submitted: boolean
   remainingSeconds: number
 }
@@ -607,11 +609,15 @@ function PracticeCard({
 function ExamCard({
   exam,
   onAnswerChange,
+  onToggleFlag,
+  onNavigateToQuestion,
   onSubmit,
   onClose,
 }: {
   exam: ExamSession
   onAnswerChange: (index: number, answer: string) => void
+  onToggleFlag: (index: number) => void
+  onNavigateToQuestion: (index: number) => void
   onSubmit: () => void
   onClose: () => void
 }) {
@@ -625,6 +631,8 @@ function ExamCard({
   const minutes = Math.floor(exam.remainingSeconds / 60)
   const seconds = exam.remainingSeconds % 60
   const timeText = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  const answeredQuestions = exam.answers.map((answer) => answer.trim().length > 0)
+  const answeredCount = answeredQuestions.filter(Boolean).length
   const typeNames = {
     mcq: 'Trắc nghiệm nhiều lựa chọn',
     true_false: 'Đúng / Sai',
@@ -632,118 +640,197 @@ function ExamCard({
   }
 
   return (
-    <section className="exam-card" aria-label="Bài thi thử">
-      <div className="exam-card-heading">
-        <div>
-          <strong>Thi thử: {exam.topic}</strong>
-          <span>{exam.questions.length} câu</span>
+    <div className="exam-workspace">
+      <section className="exam-card" aria-label="Bài thi thử">
+        <div className="exam-card-heading">
+          <div>
+            <strong>Thi thử: {exam.topic}</strong>
+            <span>{exam.questions.length} câu</span>
+          </div>
+          {exam.submitted && (
+            <span className="practice-score" role="status">
+              {score} / {exam.questions.length} điểm
+            </span>
+          )}
         </div>
-        {exam.submitted && (
-          <span className="practice-score" role="status">
-            {score} / {exam.questions.length} điểm
-          </span>
+        {!exam.submitted && (
+          <div className="exam-timer-dock">
+            <span
+              className={`exam-timer ${exam.remainingSeconds <= 60 ? 'exam-timer-danger' : ''}`}
+              role="timer"
+              aria-live="polite"
+            >
+              {timeText}
+            </span>
+          </div>
         )}
-      </div>
-      {!exam.submitted && (
-        <div className="exam-timer-dock">
-          <span
-            className={`exam-timer ${exam.remainingSeconds <= 60 ? 'exam-timer-danger' : ''}`}
-            role="timer"
-            aria-live="polite"
-          >
-            {timeText}
-          </span>
-        </div>
-      )}
 
-      {exam.questions.map((question, index) => {
-        const answer = exam.answers[index]
-        const correct =
-          question.type === 'short_answer'
-            ? answersEquivalent(answer, question.answer)
-            : answer === question.answer
+        {exam.questions.map((question, index) => {
+          const answer = exam.answers[index]
+          const flagged = exam.flaggedQuestions[index]
+          const correct =
+            question.type === 'short_answer'
+              ? answersEquivalent(answer, question.answer)
+              : answer === question.answer
 
-        return (
-          <fieldset
-            className={`practice-question${exam.submitted ? (correct ? ' practice-correct' : ' practice-incorrect') : ''}`}
-            key={`exam-${exam.topic}-${index}`}
-            disabled={exam.submitted}
-          >
-            <legend>
-              Câu {index + 1} · {typeNames[question.type]} · Mức độ{' '}
-              {question.difficulty}/3
-            </legend>
-            <div className="practice-question-text">
-              <AIText content={question.question} />
-            </div>
-            {question.type === 'short_answer' ? (
-              <input
-                className="practice-short-answer"
-                type="text"
-                value={answer}
-                placeholder="Nhập số hoặc biểu thức"
-                aria-label={`Đáp án thi câu ${index + 1}`}
-                onChange={(event) => onAnswerChange(index, event.target.value)}
-              />
-            ) : (
-              <div className="practice-options">
-                {question.options.map((option, optionIndex) => {
-                  const value =
-                    question.type === 'mcq'
-                      ? String.fromCharCode(65 + optionIndex)
-                      : option
-                  return (
-                    <label className="practice-option" key={value}>
-                      <input
-                        type="radio"
-                        name={`exam-${index}`}
-                        value={value}
-                        checked={answer === value}
-                        onChange={() => onAnswerChange(index, value)}
-                      />
-                      <div className="practice-option-text">
-                        <AIText
-                          content={`${question.type === 'mcq' ? `${value}. ` : ''}${option}`}
+          return (
+            <fieldset
+              className={`practice-question${exam.submitted ? (correct ? ' practice-correct' : ' practice-incorrect') : ''}`}
+              id={`exam-question-${index}`}
+              key={`exam-${exam.topic}-${index}`}
+              disabled={exam.submitted}
+            >
+              <legend>
+                Câu {index + 1} · {typeNames[question.type]} · Mức độ{' '}
+                {question.difficulty}/3
+              </legend>
+              <div className="exam-question-tools">
+                <button
+                  className={`exam-flag-toggle${flagged ? ' exam-flagged' : ''}`}
+                  type="button"
+                  aria-label={`${flagged ? 'Bỏ cờ' : 'Đánh dấu'} câu ${index + 1}`}
+                  aria-pressed={flagged}
+                  disabled={exam.submitted}
+                  onClick={() => onToggleFlag(index)}
+                >
+                  <Flag size={14} fill={flagged ? 'currentColor' : 'none'} />
+                  {flagged ? 'Đã đánh dấu' : 'Đánh dấu câu'}
+                </button>
+              </div>
+              <div className="practice-question-text">
+                <AIText content={question.question} />
+              </div>
+              {question.type === 'short_answer' ? (
+                <input
+                  className="practice-short-answer"
+                  type="text"
+                  value={answer}
+                  placeholder="Nhập số hoặc biểu thức"
+                  aria-label={`Đáp án thi câu ${index + 1}`}
+                  onChange={(event) => onAnswerChange(index, event.target.value)}
+                />
+              ) : (
+                <div className="practice-options">
+                  {question.options.map((option, optionIndex) => {
+                    const value =
+                      question.type === 'mcq'
+                        ? String.fromCharCode(65 + optionIndex)
+                        : option
+                    return (
+                      <label className="practice-option" key={value}>
+                        <input
+                          type="radio"
+                          name={`exam-${index}`}
+                          value={value}
+                          checked={answer === value}
+                          onChange={() => onAnswerChange(index, value)}
                         />
+                        <div className="practice-option-text">
+                          <AIText
+                            content={`${question.type === 'mcq' ? `${value}. ` : ''}${option}`}
+                          />
+                        </div>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+              {exam.submitted && (
+                <div className="practice-feedback">
+                  {correct ? (
+                    <strong className="answer-correct-message">Đáp án đúng</strong>
+                  ) : (
+                    <>
+                      <strong>
+                        Chưa đúng. Đáp án đúng:{' '}
+                        <AIText content={question.answer} inline />
+                      </strong>
+                      <div className="practice-explanation">
+                        <AIText content={question.explanation} />
                       </div>
-                    </label>
-                  )
-                })}
-              </div>
-            )}
-            {exam.submitted && (
-              <div className="practice-feedback">
-                {correct ? (
-                  <strong className="answer-correct-message">Đáp án đúng</strong>
-                ) : (
-                  <>
-                    <strong>
-                      Chưa đúng. Đáp án đúng:{' '}
-                      <AIText content={question.answer} inline />
-                    </strong>
-                    <div className="practice-explanation">
-                      <AIText content={question.explanation} />
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </fieldset>
-        )
-      })}
+                    </>
+                  )}
+                </div>
+              )}
+            </fieldset>
+          )
+        })}
 
-      <div className="exam-actions">
-        {!exam.submitted ? (
-          <button className="practice-submit" type="button" onClick={onSubmit}>
-            Nộp bài thi
-          </button>
-        ) : (
-          <button className="practice-submit" type="button" onClick={onClose}>
-            Hoàn thành
-          </button>
-        )}
-      </div>
-    </section>
+        <div className="exam-actions">
+          {!exam.submitted ? (
+            <button className="practice-submit" type="button" onClick={onSubmit}>
+              Nộp bài thi
+            </button>
+          ) : (
+            <button className="practice-submit" type="button" onClick={onClose}>
+              Hoàn thành
+            </button>
+          )}
+        </div>
+      </section>
+      <aside className="exam-question-nav" aria-label="Theo dõi câu hỏi">
+        <div className="exam-question-nav-heading">
+          <strong>Theo dõi câu</strong>
+          <span>{answeredCount}/{exam.questions.length}</span>
+        </div>
+        <div className="exam-question-nav-legend">
+          {exam.submitted ? (
+            <>
+              <span><i className="exam-question-legend-correct" />Đúng</span>
+              <span><i className="exam-question-legend-incorrect" />Sai/chưa làm</span>
+            </>
+          ) : (
+            <span><i className="exam-question-legend-answered" />Đã làm</span>
+          )}
+          <span><Flag size={12} fill="currentColor" />Đã đánh dấu</span>
+        </div>
+        <div className="exam-question-nav-grid">
+          {exam.questions.map((question, index) => {
+            const answered = answeredQuestions[index]
+            const flagged = exam.flaggedQuestions[index]
+            const correct =
+              question.type === 'short_answer'
+                ? answersEquivalent(exam.answers[index], question.answer)
+                : exam.answers[index] === question.answer
+            const statusClass = exam.submitted
+              ? correct
+                ? ' exam-question-correct'
+                : ' exam-question-incorrect'
+              : answered
+                ? ' exam-question-answered'
+                : ''
+            const answerStatus = exam.submitted
+              ? correct
+                ? ', đúng'
+                : answered
+                  ? ', sai'
+                  : ', chưa làm'
+              : answered
+                ? ', đã làm'
+                : ', chưa làm'
+            return (
+              <button
+                className={`exam-question-nav-button${statusClass}`}
+                key={`exam-nav-${index}`}
+                type="button"
+                aria-label={`Đi tới câu ${index + 1}${answerStatus}${flagged ? ', đã đánh dấu' : ''}`}
+                onClick={() => onNavigateToQuestion(index)}
+              >
+                {index + 1}
+                {flagged && (
+                  <Flag
+                    className="exam-question-nav-flag"
+                    size={13}
+                    fill="currentColor"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </aside>
+    </div>
   )
 }
 
@@ -1239,6 +1326,7 @@ function App() {
         topic: examTopic,
         questions,
         answers: questions.map(() => ''),
+        flaggedQuestions: questions.map(() => false),
         submitted: false,
         remainingSeconds: examMinutes * 60,
       })
@@ -1265,6 +1353,25 @@ function App() {
           }
         : current,
     )
+  }
+
+  const toggleExamFlag = (index: number) => {
+    setExamSession((current) =>
+      current
+        ? {
+            ...current,
+            flaggedQuestions: current.flaggedQuestions.map((flagged, flagIndex) =>
+              flagIndex === index ? !flagged : flagged,
+            ),
+          }
+        : current,
+    )
+  }
+
+  const navigateToExamQuestion = (index: number) => {
+    document
+      .getElementById(`exam-question-${index}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   const submitExam = () => {
@@ -1898,7 +2005,9 @@ function App() {
 
         <section className="chat-area" aria-live="polite">
           {messages.length === 0 ? (
-            <div className="welcome-screen">
+            <div
+              className={`welcome-screen${examSession ? ' welcome-screen-exam' : ''}`}
+            >
               <div className="welcome-orbit">
                 <div className="orbit orbit-one" />
                 <div className="orbit orbit-two" />
@@ -1926,6 +2035,8 @@ function App() {
                 <ExamCard
                   exam={examSession}
                   onAnswerChange={changeExamAnswer}
+                  onToggleFlag={toggleExamFlag}
+                  onNavigateToQuestion={navigateToExamQuestion}
                   onSubmit={submitExam}
                   onClose={closeExam}
                 />
@@ -1966,7 +2077,7 @@ function App() {
                               setExamCount(Number(event.target.value))
                             }
                           >
-                            {[3, 5, 10].map((count) => (
+                            {[3, 5, 10, 15, 25, 30].map((count) => (
                               <option key={count} value={count}>
                                 {count} câu
                               </option>
@@ -1981,7 +2092,7 @@ function App() {
                               setExamMinutes(Number(event.target.value))
                             }
                           >
-                            {[5, 10, 15, 30].map((minutes) => (
+                            {[5, 10, 15, 30, 45, 60].map((minutes) => (
                               <option key={minutes} value={minutes}>
                                 {minutes} phút
                               </option>

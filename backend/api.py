@@ -31,6 +31,44 @@ EXAM_BUSY_MESSAGE = "Dịch vụ tạo đề thi đang quá tải. Vui lòng th�
 MODEL_RETRY_DELAY_SECONDS = 1
 MAX_IMAGE_BYTES = 5_000_000
 MAX_TOOL_ROUNDS = 3
+EXAM_GENERATION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "questions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string"},
+                    "type": {
+                        "type": "string",
+                        "enum": ["mcq", "true_false", "short_answer"],
+                    },
+                    "options": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                    "answer": {"type": "string"},
+                    "explanation": {"type": "string"},
+                    "difficulty": {"type": "integer"},
+                    "topic": {"type": "string"},
+                },
+                "required": [
+                    "question",
+                    "type",
+                    "options",
+                    "answer",
+                    "explanation",
+                    "difficulty",
+                    "topic",
+                ],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["questions"],
+    "additionalProperties": False,
+}
 
 
 class ChatImage(BaseModel):
@@ -164,7 +202,7 @@ class ExamRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     topic: str = Field(min_length=1, max_length=100)
-    question_count: int = Field(ge=3, le=10)
+    question_count: int = Field(ge=3, le=30)
     time_minutes: int = Field(ge=3, le=60)
 
     @field_validator("topic")
@@ -179,7 +217,7 @@ class ExamRequest(BaseModel):
 class ExamSet(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    questions: list[PracticeQuestion] = Field(min_length=3, max_length=10)
+    questions: list[PracticeQuestion] = Field(min_length=3, max_length=30)
 
 
 _MATH_SEGMENTS = re.compile(
@@ -680,7 +718,7 @@ def create_app() -> FastAPI:
                 ),
                 config={
                     "response_mime_type": "application/json",
-                    "response_json_schema": ExamSet.model_json_schema(),
+                    "response_json_schema": EXAM_GENERATION_SCHEMA,
                     "system_instruction": EXAM_SYSTEM_INSTRUCTION,
                 },
             )
