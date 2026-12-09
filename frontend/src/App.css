@@ -1114,8 +1114,32 @@
 
 .exam-actions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 12px;
+}
+
+.exam-export-button {
+  min-height: 36px;
+  padding: 8px 11px;
+  color: var(--ctu-blue);
+  border: 1px solid var(--ctu-blue-border);
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.exam-export-button:hover {
+  background: var(--ctu-blue-soft);
+}
+
+.exam-print-option-marker,
+.exam-print-answer-line,
+.exam-print-answer-key {
+  display: none;
 }
 
 .suggestion-icon {
@@ -2404,6 +2428,81 @@ kbd {
   .message-actions,
   .practice-offer {
     display: none !important;
+  }
+
+  body[data-print-mode^='exam'] .sidebar-backdrop,
+  body[data-print-mode^='exam'] .exam-question-nav,
+  body[data-print-mode^='exam'] .exam-question-tools,
+  body[data-print-mode^='exam'] .exam-timer-dock,
+  body[data-print-mode^='exam'] .exam-actions,
+  body[data-print-mode^='exam'] .practice-feedback {
+    display: none !important;
+  }
+
+  body[data-print-mode^='exam'] .welcome-screen-exam {
+    display: block;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+  }
+
+  body[data-print-mode^='exam'] .welcome-screen-exam > :not(.exam-workspace) {
+    display: none !important;
+  }
+
+  body[data-print-mode^='exam'] .exam-workspace {
+    display: block;
+    width: 100%;
+    margin: 0;
+  }
+
+  body[data-print-mode^='exam'] .exam-card {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  body[data-print-mode^='exam'] .practice-question {
+    margin: 0 0 5mm;
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+
+  body[data-print-mode^='exam'] .practice-short-answer,
+  body[data-print-mode^='exam'] .practice-option input {
+    display: none !important;
+  }
+
+  body[data-print-mode^='exam'] .exam-print-option-marker {
+    display: inline-block;
+    color: #333;
+  }
+
+  body[data-print-mode^='exam'] .exam-print-answer-line {
+    display: block;
+    width: 75%;
+    min-height: 9mm;
+    border-bottom: 0.5pt solid #777;
+  }
+
+  body[data-print-mode^='exam'] .practice-option:has(input:checked) {
+    color: inherit;
+    border-color: #f0eef5;
+    background: transparent;
+  }
+
+  body[data-print-mode='exam'] .exam-print-answer-key {
+    display: none !important;
+  }
+
+  body[data-print-mode='exam-answers'] .exam-print-answer-key {
+    display: block;
+    margin-top: 3mm;
+    padding-top: 2mm;
+    border-top: 0.5pt solid #d5d9de;
   }
 
   .print-header {

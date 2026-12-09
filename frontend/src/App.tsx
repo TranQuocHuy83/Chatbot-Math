@@ -611,6 +611,7 @@ function ExamCard({
   onAnswerChange,
   onToggleFlag,
   onNavigateToQuestion,
+  onExport,
   onSubmit,
   onClose,
 }: {
@@ -618,6 +619,7 @@ function ExamCard({
   onAnswerChange: (index: number, answer: string) => void
   onToggleFlag: (index: number) => void
   onNavigateToQuestion: (index: number) => void
+  onExport: (includeAnswers: boolean) => void
   onSubmit: () => void
   onClose: () => void
 }) {
@@ -701,14 +703,17 @@ function ExamCard({
                 <AIText content={question.question} />
               </div>
               {question.type === 'short_answer' ? (
-                <input
-                  className="practice-short-answer"
-                  type="text"
-                  value={answer}
-                  placeholder="Nhập số hoặc biểu thức"
-                  aria-label={`Đáp án thi câu ${index + 1}`}
-                  onChange={(event) => onAnswerChange(index, event.target.value)}
-                />
+                <>
+                  <input
+                    className="practice-short-answer"
+                    type="text"
+                    value={answer}
+                    placeholder="Nhập số hoặc biểu thức"
+                    aria-label={`Đáp án thi câu ${index + 1}`}
+                    onChange={(event) => onAnswerChange(index, event.target.value)}
+                  />
+                  <div className="exam-print-answer-line" aria-hidden="true" />
+                </>
               ) : (
                 <div className="practice-options">
                   {question.options.map((option, optionIndex) => {
@@ -725,6 +730,9 @@ function ExamCard({
                           checked={answer === value}
                           onChange={() => onAnswerChange(index, value)}
                         />
+                        <span className="exam-print-option-marker" aria-hidden="true">
+                          □
+                        </span>
                         <div className="practice-option-text">
                           <AIText
                             content={`${question.type === 'mcq' ? `${value}. ` : ''}${option}`}
@@ -752,11 +760,30 @@ function ExamCard({
                   )}
                 </div>
               )}
+              {exam.submitted && (
+                <div className="exam-print-answer-key">
+                  <strong>
+                    Đáp án: <AIText content={question.answer} inline />
+                  </strong>
+                  <div className="practice-explanation">
+                    <AIText content={question.explanation} />
+                  </div>
+                </div>
+              )}
             </fieldset>
           )
         })}
 
         <div className="exam-actions">
+          <button
+            className="exam-export-button"
+            type="button"
+            onClick={() => onExport(exam.submitted)}
+          >
+            {exam.submitted
+              ? 'Xuất đề kèm đáp án PDF'
+              : 'Xuất đề PDF'}
+          </button>
           {!exam.submitted ? (
             <button className="practice-submit" type="button" onClick={onSubmit}>
               Nộp bài thi
@@ -1734,6 +1761,41 @@ function App() {
     }
   }
 
+  const printExam = (includeAnswers: boolean) => {
+    if (!examSession) return
+    document.body.dataset.printMode = includeAnswers
+      ? 'exam-answers'
+      : 'exam'
+    flushSync(() => {
+      setPrintTitle(
+        includeAnswers
+          ? `Đề thi thử và đáp án - ${examSession.topic}`
+          : `Đề thi thử - ${examSession.topic}`,
+      )
+      setPrintDate(
+        `Ngày xuất: ${new Date().toLocaleString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })}`,
+      )
+    })
+
+    const cleanup = () => {
+      delete document.body.dataset.printMode
+      window.removeEventListener('afterprint', cleanup)
+    }
+
+    window.addEventListener('afterprint', cleanup, { once: true })
+    try {
+      window.print()
+    } finally {
+      cleanup()
+    }
+  }
+
   return (
     <div
       className={`app-shell ${sidebarResizing ? 'sidebar-resizing' : ''}`}
@@ -2037,6 +2099,7 @@ function App() {
                   onAnswerChange={changeExamAnswer}
                   onToggleFlag={toggleExamFlag}
                   onNavigateToQuestion={navigateToExamQuestion}
+                  onExport={printExam}
                   onSubmit={submitExam}
                   onClose={closeExam}
                 />
