@@ -170,6 +170,25 @@ class PracticeQuestion(BaseModel):
     difficulty: int = Field(ge=1, le=3)
     topic: str = Field(min_length=1, max_length=100)
 
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_mcq_option_labels(cls, value: Any) -> Any:
+        if not isinstance(value, dict) or value.get("type") != "mcq":
+            return value
+
+        options = value.get("options")
+        if not isinstance(options, list):
+            return value
+
+        normalized = dict(value)
+        normalized["options"] = [
+            re.sub(r"^\s*[A-D][.)]\s*", "", option, count=1)
+            if isinstance(option, str)
+            else option
+            for option in options
+        ]
+        return normalized
+
     @model_validator(mode="after")
     def validate_answer_format(self) -> "PracticeQuestion":
         if self.type == "mcq" and (

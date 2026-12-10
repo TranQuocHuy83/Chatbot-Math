@@ -74,6 +74,13 @@ class ChatApiTests(unittest.TestCase):
         self.assertIn(r"\\ trong chuỗi JSON", MATH_FORMAT_INSTRUCTION)
         self.assertIn("Ngay cả bên trong $...$", MATH_FORMAT_INSTRUCTION)
 
+    def test_question_prompts_require_unlabeled_mcq_options_and_propositions(self) -> None:
+        for instruction in (PRACTICE_SYSTEM_INSTRUCTION, EXAM_SYSTEM_INSTRUCTION):
+            self.assertIn("options chỉ chứa nội dung phương án", instruction)
+            self.assertIn("giao diện sẽ tự thêm nhãn", instruction)
+            self.assertIn("một mệnh đề hoàn chỉnh có tính đúng hoặc sai", instruction)
+            self.assertIn("Kết quả của $2+3$ là bao nhiêu?", instruction)
+
     def test_repair_json_math_escapes_in_nested_model_output(self) -> None:
         parsed = {
             "questions": [
@@ -590,6 +597,59 @@ class ChatApiTests(unittest.TestCase):
         self.assertEqual(
             call["config"]["system_instruction"],
             EXAM_SYSTEM_INSTRUCTION,
+        )
+
+    def test_exam_removes_repeated_mcq_option_labels(self) -> None:
+        questions = [
+            {
+                "question": "Chọn kết quả của 2 + 3.",
+                "type": "mcq",
+                "options": ["A. 4", "B) 5", "C. 6", "D) 7"],
+                "answer": "B",
+                "explanation": "2 cộng 3 bằng 5.",
+                "difficulty": 1,
+                "topic": "Số học",
+            },
+            {
+                "question": "Giá trị của 2 + 3 bằng 5.",
+                "type": "true_false",
+                "options": ["Đúng", "Sai"],
+                "answer": "Đúng",
+                "explanation": "2 cộng 3 bằng 5.",
+                "difficulty": 1,
+                "topic": "Số học",
+            },
+            {
+                "question": "Tính 4 - 1.",
+                "type": "short_answer",
+                "options": [],
+                "answer": "3",
+                "explanation": "4 trừ 1 bằng 3.",
+                "difficulty": 1,
+                "topic": "Số học",
+            },
+        ]
+        fake_client = FakeClient(
+            model_responses=[SimpleNamespace(parsed={"questions": questions})]
+        )
+        with (
+            patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
+            patch("backend.api.genai.Client", return_value=fake_client),
+        ):
+            with TestClient(create_app()) as client:
+                response = client.post(
+                    "/api/exam",
+                    json={
+                        "topic": "Số học",
+                        "question_count": 3,
+                        "time_minutes": 10,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["questions"][0]["options"],
+            ["4", "5", "6", "7"],
         )
 
     def test_exam_accepts_thirty_questions_and_rejects_more(self) -> None:
