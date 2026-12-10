@@ -1637,7 +1637,22 @@
 }
 
 .assistant-content th {
+  color: #26384d;
+  text-align: center;
   background: var(--ctu-blue-soft);
+}
+
+.assistant-content th:first-child,
+.assistant-content td:first-child {
+  min-width: 74px;
+  font-weight: 650;
+  text-align: center;
+  background: #f8fbfe;
+}
+
+.assistant-content td {
+  text-align: center;
+  white-space: nowrap;
 }
 
 .assistant-content a {
@@ -1666,6 +1681,71 @@
   border: 1px solid #e8e5f0;
   border-radius: 12px;
   background: #fff;
+}
+
+.variation-table-shell {
+  margin: 14px 0 18px;
+  overflow: hidden;
+  border: 1px solid #e1eaf4;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(31, 92, 169, 0.06);
+}
+
+.variation-table-shell figcaption {
+  padding: 11px 14px;
+  color: #26384d;
+  border-bottom: 1px solid #e8edf5;
+  background: #f8fbfe;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.variation-table-scroll {
+  overflow-x: auto;
+  padding: 12px;
+}
+
+.variation-table-grid {
+  display: grid;
+  min-width: max-content;
+  border-top: 1px solid #d8e3ef;
+  border-left: 1px solid #d8e3ef;
+  background: #fff;
+}
+
+.variation-table-grid > * {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  border-right: 1px solid #d8e3ef;
+  border-bottom: 1px solid #d8e3ef;
+  text-align: center;
+}
+
+.variation-table-label {
+  color: #26384d;
+  background: var(--ctu-blue-soft);
+  font-weight: 750;
+}
+
+.variation-table-math,
+.variation-table-math p {
+  display: inline;
+  margin: 0;
+}
+
+.variation-table-function {
+  gap: 7px;
+  min-height: 74px;
+}
+
+.variation-table-arrow {
+  color: var(--ctu-blue);
+  font-size: 22px;
+  font-weight: 700;
 }
 
 .function-plot,

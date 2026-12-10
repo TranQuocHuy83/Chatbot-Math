@@ -31,10 +31,22 @@ export type Geometry3DVisualization = {
   title?: string
 }
 
+export type VariationTableVisualization = {
+  type: 'variationTable'
+  xValues: string[]
+  derivativeSigns: string[]
+  functionCells: Array<{
+    index: number
+    value: string
+    direction?: 'up' | 'down'
+  }>
+}
+
 export type VisualizationSpec =
   | PlotVisualization
   | GeometryVisualization
   | Geometry3DVisualization
+  | VariationTableVisualization
 
 const ALLOWED_FUNCTIONS = new Set([
   'x',
@@ -273,6 +285,78 @@ function parseGeometry3D(
   }
 }
 
+function isTableMath(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 80 &&
+    !/[<>&]/.test(value)
+  )
+}
+
+function isDerivativeSign(value: unknown): value is string {
+  return value === '' || isTableMath(value)
+}
+
+function parseVariationTable(
+  value: Record<string, unknown>,
+): VariationTableVisualization | null {
+  const derivativeSigns = value.derivativeSigns
+  const xValueCount = Array.isArray(value.xValues) ? value.xValues.length : 0
+  let normalizedDerivativeSigns = derivativeSigns
+  if (Array.isArray(derivativeSigns) && xValueCount >= 2) {
+    if (derivativeSigns.length === xValueCount) {
+      normalizedDerivativeSigns = ['', ...derivativeSigns, '']
+    } else if (
+      derivativeSigns.length === xValueCount + 1 &&
+      derivativeSigns[0] !== '' &&
+      derivativeSigns.at(-1) !== ''
+    ) {
+      normalizedDerivativeSigns = ['', ...derivativeSigns, '']
+    }
+  }
+
+  if (
+    !Array.isArray(value.xValues) ||
+    value.xValues.length < 2 ||
+    value.xValues.length > 8 ||
+    !value.xValues.every(isTableMath) ||
+    !Array.isArray(normalizedDerivativeSigns) ||
+    normalizedDerivativeSigns.length !== value.xValues.length * 2 - 1 ||
+    !normalizedDerivativeSigns.every(isDerivativeSign) ||
+    !Array.isArray(value.functionCells) ||
+    value.functionCells.length !== value.xValues.length
+  ) {
+    return null
+  }
+
+  const functionCells: VariationTableVisualization['functionCells'] = []
+  for (const [index, cell] of value.functionCells.entries()) {
+    if (
+      !isRecord(cell) ||
+      cell.index !== index ||
+      !isTableMath(cell.value) ||
+      (cell.direction !== undefined &&
+        cell.direction !== 'up' &&
+        cell.direction !== 'down')
+    ) {
+      return null
+    }
+    functionCells.push({
+      index,
+      value: cell.value,
+      ...(cell.direction ? { direction: cell.direction } : {}),
+    })
+  }
+
+  return {
+    type: 'variationTable',
+    xValues: value.xValues,
+    derivativeSigns: normalizedDerivativeSigns,
+    functionCells,
+  }
+}
+
 export function parseVisualizationJson(source: string): VisualizationSpec | null {
   if (source.length > 16000) return null
 
@@ -287,5 +371,6 @@ export function parseVisualizationJson(source: string): VisualizationSpec | null
   if (value.type === 'plot') return parsePlot(value)
   if (value.type === 'geometry') return parseGeometry(value)
   if (value.type === 'geometry3d') return parseGeometry3D(value)
+  if (value.type === 'variationTable') return parseVariationTable(value)
   return null
 }

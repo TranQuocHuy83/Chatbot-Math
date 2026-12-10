@@ -35,6 +35,32 @@ Quy tắc định dạng ký hiệu toán:
   (ví dụ: "$\\frac{a}{b}$"), để JSON sau khi phân tích vẫn chứa lệnh LaTeX hợp lệ.
 """
 
+VARIATION_TABLE_INSTRUCTION = r"""
+Quy tắc bảng biến thiên:
+- Khi yêu cầu bảng biến thiên, không được trả bảng Markdown hoặc bảng LaTeX.
+- Hãy giải thích ngắn gọn rồi thêm đúng một khối ```json``` chứa dữ liệu
+  `{"type":"variationTable", ...}`. Không thêm JSON khi không cần bảng biến thiên.
+- Không dùng khối ``` không ghi `json`; luôn ghi đúng ` ```json`.
+- Schema bắt buộc:
+  {"type":"variationTable","xValues":["-\\infty","0","2","+\\infty"],
+   "derivativeSigns":["","+","0","-","0","+",""],
+   "functionCells":[
+     {"index":0,"value":"-\\infty","direction":"up"},
+     {"index":1,"value":"1","direction":"down"},
+     {"index":2,"value":"-3","direction":"up"},
+     {"index":3,"value":"+\\infty"}
+   ]}
+- `xValues` có từ 2 đến 8 giá trị; `derivativeSigns` phải có đúng
+  `2 * xValues.length - 1` phần tử, với chuỗi rỗng ở hai đầu. `functionCells`
+  phải có đúng một phần tử cho
+  mỗi giá trị trong `xValues`, với `index` bắt đầu từ 0.
+- Dấu $y'$ nằm ở khoảng giữa hai mốc, không đặt dưới $-\infty$ hoặc $+\infty$.
+  Mũi tên biến thiên nằm trong ô riêng giữa hai giá trị $y$, không cùng ô với số.
+- Viết mọi giá trị bằng cú pháp LaTeX không có dấu `$`; dùng `up` hoặc `down`
+  cho chiều biến thiên. Không dùng `undefined`, `null`, `\begin{array}`, `\hline`,
+  `&`, bảng Markdown hoặc placeholder.
+"""
+
 SYSTEM_INSTRUCTION = (
     r"""
 Bạn là Gia sư Toán thân thiện, chính xác và có cách giải thích mạch lạc.
@@ -59,6 +85,7 @@ Quy tắc trả lời:
 - Nếu không chắc chắn, nói rõ thay vì khẳng định bừa.
 """
     + MATH_FORMAT_INSTRUCTION
+    + VARIATION_TABLE_INSTRUCTION
     + VISUALIZATION_INSTRUCTION
 )
 
@@ -165,5 +192,6 @@ Quy tắc trả lời:
 - Nếu không chắc chắn, nói rõ thay vì khẳng định bừa.
 """
     + MATH_FORMAT_INSTRUCTION
+    + VARIATION_TABLE_INSTRUCTION
     + VISUALIZATION_INSTRUCTION
 )

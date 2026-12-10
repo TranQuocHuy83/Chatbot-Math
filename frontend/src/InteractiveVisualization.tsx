@@ -10,8 +10,14 @@ const GeometryVisualizationBoard = lazy(
 const Geometry3DVisualization = lazy(
   () => import('./Geometry3DVisualization'),
 )
+const VariationTableVisualization = lazy(
+  () => import('./VariationTableVisualization'),
+)
 
 function InteractiveVisualization({ spec }: { spec: VisualizationSpec }) {
+  if (spec.type === 'variationTable') {
+    return <VariationTableVisualization spec={spec} />
+  }
   if (spec.type === 'geometry3d') {
     return <Geometry3DVisualization spec={spec} />
   }

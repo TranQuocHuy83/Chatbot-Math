@@ -31,6 +31,7 @@ from backend.prompts import (
     MATH_FORMAT_INSTRUCTION,
     PRACTICE_SYSTEM_INSTRUCTION,
     SYSTEM_INSTRUCTION,
+    VARIATION_TABLE_INSTRUCTION,
 )
 
 
@@ -73,6 +74,17 @@ class ChatApiTests(unittest.TestCase):
         self.assertIn(r"\frac{a}{b}", MATH_FORMAT_INSTRUCTION)
         self.assertIn(r"\\ trong chuỗi JSON", MATH_FORMAT_INSTRUCTION)
         self.assertIn("Ngay cả bên trong $...$", MATH_FORMAT_INSTRUCTION)
+
+    def test_variation_table_instruction_requires_one_complete_markdown_table(self) -> None:
+        for instruction in (SYSTEM_INSTRUCTION, HINT_SYSTEM_INSTRUCTION):
+            self.assertIn("không được trả bảng Markdown", instruction)
+            self.assertIn('"type":"variationTable"', instruction)
+            self.assertIn("Không dùng `undefined`", instruction)
+            self.assertIn(
+                '"xValues":["-\\\\infty","0","2","+\\\\infty"]',
+                instruction,
+            )
+        self.assertIn("không được trả bảng Markdown", VARIATION_TABLE_INSTRUCTION)
 
     def test_question_prompts_require_unlabeled_mcq_options_and_propositions(self) -> None:
         for instruction in (PRACTICE_SYSTEM_INSTRUCTION, EXAM_SYSTEM_INSTRUCTION):

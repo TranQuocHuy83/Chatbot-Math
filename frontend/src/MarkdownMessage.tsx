@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
 import { normalizeMath } from './mathNormalization'
-import { parseVisualizationJson } from './visualizations'
+import { splitMessage } from './messageParts'
 
 type MarkdownMessageProps = {
   content: string
@@ -14,37 +14,6 @@ type MarkdownMessageProps = {
 }
 
 const InteractiveVisualization = lazy(() => import('./InteractiveVisualization'))
-
-type MessagePart =
-  | { type: 'markdown'; content: string }
-  | { type: 'visualization'; spec: NonNullable<ReturnType<typeof parseVisualizationJson>> }
-
-function splitMessage(content: string): MessagePart[] | null {
-  const jsonFence = /```json[ \t]*\r?\n([\s\S]*?)\r?\n```/gi
-  const parts: MessagePart[] = []
-  let cursor = 0
-  let match: RegExpExecArray | null
-
-  while ((match = jsonFence.exec(content)) !== null) {
-    const spec = parseVisualizationJson(match[1])
-    if (!spec) continue
-
-    if (match.index > cursor) {
-      parts.push({
-        type: 'markdown',
-        content: content.slice(cursor, match.index),
-      })
-    }
-    parts.push({ type: 'visualization', spec })
-    cursor = match.index + match[0].length
-  }
-
-  if (cursor === 0) return null
-  if (cursor < content.length) {
-    parts.push({ type: 'markdown', content: content.slice(cursor) })
-  }
-  return parts
-}
 
 function normalizeCalculationLayout(content: string): string {
   let fenceMarker: string | null = null
