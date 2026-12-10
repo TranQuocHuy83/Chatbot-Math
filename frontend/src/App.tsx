@@ -582,11 +582,12 @@ function PracticeCard({
                     <strong>
                       Chưa đúng. Đáp án: <AIText content={question.answer} inline />
                     </strong>
-                    <div className="practice-explanation">
-                      <AIText content={question.explanation} />
-                    </div>
                   </>
                 )}
+                <div className="practice-explanation">
+                  <strong>Lời giải:</strong>{' '}
+                  <AIText content={question.explanation} inline />
+                </div>
               </div>
             )}
           </fieldset>
@@ -753,11 +754,12 @@ function ExamCard({
                         Chưa đúng. Đáp án đúng:{' '}
                         <AIText content={question.answer} inline />
                       </strong>
-                      <div className="practice-explanation">
-                        <AIText content={question.explanation} />
-                      </div>
                     </>
                   )}
+                  <div className="practice-explanation">
+                    <strong>Lời giải:</strong>{' '}
+                    <AIText content={question.explanation} inline />
+                  </div>
                 </div>
               )}
               {exam.submitted && (
