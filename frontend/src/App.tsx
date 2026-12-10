@@ -882,6 +882,7 @@ function App() {
   const [examSession, setExamSession] = useState<ExamSession | null>(null)
   const [examLoading, setExamLoading] = useState(false)
   const [examTopic, setExamTopic] = useState('Đại số')
+  const [examCustomTopic, setExamCustomTopic] = useState('')
   const [examCount, setExamCount] = useState(5)
   const [examMinutes, setExamMinutes] = useState(10)
   const [practiceLoadingId, setPracticeLoadingId] = useState<string | null>(null)
@@ -1320,6 +1321,12 @@ function App() {
 
   const startExam = async () => {
     if (examLoading) return
+    const topic =
+      examTopic === 'Khác' ? examCustomTopic.trim() : examTopic
+    if (!topic) {
+      setError('Vui lòng nhập chủ đề cụ thể cho đề thi.')
+      return
+    }
     setExamLoading(true)
     setError(null)
     try {
@@ -1327,7 +1334,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          topic: examTopic,
+          topic,
           question_count: examCount,
           time_minutes: examMinutes,
         }),
@@ -1352,7 +1359,7 @@ function App() {
       const questions = payload.questions as PracticeQuestion[]
 
       setExamSession({
-        topic: examTopic,
+        topic,
         questions,
         answers: questions.map(() => ''),
         flaggedQuestions: questions.map(() => false),
@@ -1842,7 +1849,7 @@ function App() {
 
         <div className="sidebar-section">
           <p className="section-label">KHÁM PHÁ TOÁN HỌC</p>
-          {topics.map((topic) => {
+          {[...topics, quickReview].map((topic) => {
             const Icon = topic.icon
             return (
               <button
@@ -2127,12 +2134,25 @@ function App() {
                               'Hàm số và Giải tích',
                               'Lượng giác',
                               'Xác suất và Thống kê',
+                              'Khác',
                             ].map((topic) => (
                               <option key={topic} value={topic}>
                                 {topic}
                               </option>
                             ))}
                           </select>
+                          {examTopic === 'Khác' && (
+                            <input
+                              type="text"
+                              value={examCustomTopic}
+                              onChange={(event) =>
+                                setExamCustomTopic(event.target.value)
+                              }
+                              placeholder="Nhập chủ đề cụ thể..."
+                              maxLength={100}
+                              aria-label="Chủ đề thi tùy chỉnh"
+                            />
+                          )}
                         </label>
                         <label>
                           <span>Số câu</span>
@@ -2168,7 +2188,11 @@ function App() {
                           className="exam-start-button"
                           type="button"
                           onClick={() => void startExam()}
-                          disabled={examLoading}
+                          disabled={
+                            examLoading ||
+                            (examTopic === 'Khác' &&
+                              examCustomTopic.trim().length === 0)
+                          }
                         >
                           {examLoading ? 'Đang tạo đề...' : 'Bắt đầu thi thử'}
                         </button>
